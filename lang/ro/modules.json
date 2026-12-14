@@ -6,7 +6,7 @@
     },
     "calendar": {
         "name": "Calendar",
-        "description": "Calendarul familiei pentru călătorii, programări și sărbători, alături de termenele sarcinilor, zilele de naștere și scadențele vehiculelor. Vizualizări lunare și pe cronologie, plus un link de abonare pentru Google sau Apple Calendar.",
+        "description": "Calendarul familiei pentru călătorii, programări și sărbători, alături de termenele lucrurilor de făcut, zilele de naștere și scadențele vehiculelor. Vizualizări lunare și pe cronologie, plus un link de abonare pentru Google sau Apple Calendar.",
         "tagline": "Evenimente, călătorii, link de abonare"
     },
     "contacts": {
@@ -20,9 +20,9 @@
         "tagline": "Extrase bancare și Apple Pay în Cheltuieli"
     },
     "important_todos": {
-        "name": "Sarcini importante",
-        "description": "Adaugă un marcaj „important” sarcinilor: un comutator în editor, o stea pe rând, iar sarcinile importante sunt sortate primele.",
-        "tagline": "Marchează sarcinile ca să rămână sus"
+        "name": "De făcut importante",
+        "description": "Adaugă un marcaj „important” lucrurilor de făcut: un comutator în editor, o stea pe rând, iar cele importante sunt sortate primele.",
+        "tagline": "Marchează ce e important ca să rămână sus"
     },
     "inventory": {
         "name": "Inventar",
@@ -41,7 +41,7 @@
     },
     "projects": {
         "name": "Proiecte",
-        "description": "Planifică lucrurile mai mari: sarcini, progres și liste de cumpărături asociate.",
+        "description": "Planifică lucrurile mai mari: de făcut, progres și liste de cumpărături asociate.",
         "tagline": "Liste și notițe adunate pentru un scop"
     },
     "recipes": {
@@ -50,9 +50,9 @@
         "tagline": "Cartea de bucate a familiei, scalabilă"
     },
     "recurring_todos": {
-        "name": "Sarcini recurente",
-        "description": "Fă o sarcină să se repete după un program: alege o dată și un interval, iar după ce e finalizată revine la „de făcut” la următoarea apariție.",
-        "tagline": "Sarcini care revin după un program"
+        "name": "De făcut recurente",
+        "description": "Fă ceva de făcut să se repete după un program: alege o dată și un interval, iar după ce e gata revine la „de făcut” la următoarea apariție.",
+        "tagline": "Lucruri de făcut care revin după un program"
     },
     "shopping": {
         "name": "Liste de Cumpărături",
@@ -65,9 +65,9 @@
         "tagline": "Costuri comune, împărțire, decontare"
     },
     "tasks": {
-        "name": "Sarcini",
-        "description": "Liste de sarcini comune cu termene, subsarcini și persoana responsabilă.",
-        "tagline": "Liste de sarcini cu oameni și termene"
+        "name": "De făcut",
+        "description": "Liste comune de făcut, cu termene, pași și persoana responsabilă.",
+        "tagline": "Liste de făcut cu oameni și termene"
     },
     "vehicles": {
         "name": "Vehicule",

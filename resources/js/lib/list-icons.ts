@@ -109,7 +109,7 @@ export const ICON_CATEGORIES = ['home', 'family', 'travel', 'food', 'health', 'w
 
 export const LIST_ICON_DEFS: ListIconDef[] = [
     // The original ten.
-    { key: 'list', icon: ListChecks, cat: 'work', words: ['list', 'todo', 'to-do', 'tasks', 'sarcini', 'liste', 'aufgaben'] },
+    { key: 'list', icon: ListChecks, cat: 'work', words: ['list', 'todo', 'to-do', 'tasks', 'sarcini', 'de făcut', 'liste', 'aufgaben'] },
     { key: 'check', icon: CheckSquare, cat: 'work', words: ['check', 'done', 'chores'] },
     { key: 'home', icon: Home, cat: 'home', words: ['home', 'house', 'household', 'casa', 'acasa', 'haus', 'maison', 'hjem', 'huis', 'hem'] },
     { key: 'work', icon: Briefcase, cat: 'work', words: ['work', 'job', 'office', 'munca', 'birou', 'arbeit', 'trabajo', 'travail', 'jobb', 'werk'] },
