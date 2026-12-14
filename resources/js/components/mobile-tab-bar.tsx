@@ -158,6 +158,14 @@ export function MobileTabBar({ hideBar = false }: { hideBar?: boolean }) {
     const page = usePage<{ modules?: { enabled?: string[] }; aiAdd?: boolean }>();
     const aiAdd = !!page.props.aiAdd;
     const t = useT();
+    // A language can give a tab a shorter label than the module name (Romanian "Liste" for "Liste de Cumpărături",
+    // which the narrow bar would cut to "Liste de C…"). Only set where needed, so no English key: t() returns the
+    // key itself when it's missing, and we fall back to the full name.
+    const tabLabel = (item: Item) => {
+        const key = `nav_tab.${item.key}`;
+        const short = t(key);
+        return short === key ? t(item.labelKey) : short;
+    };
     const enabled = page.props.modules?.enabled ?? [];
     const modules = MODULE_ITEMS.filter((m) => enabled.includes(m.key));
     const byKey = new Map(modules.map((i) => [i.key, i]));
@@ -246,7 +254,7 @@ export function MobileTabBar({ hideBar = false }: { hideBar?: boolean }) {
                                     {loading ? <Loader2 className="size-5.5 animate-spin" /> : <item.icon className="size-5.5" />}
                                     {/* A span, not a bare text node, so a label too long for the bar (Dutch "Boodschappen" did) truncates inside its
                                     min-w-0 cell instead of spilling over the next tab. */}
-                                    <span className="max-w-full truncate">{t(item.labelKey)}</span>
+                                    <span className="max-w-full truncate">{tabLabel(item)}</span>
                                 </Link>
                             );
                         })}
