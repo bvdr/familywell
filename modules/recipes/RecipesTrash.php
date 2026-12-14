@@ -20,7 +20,7 @@ class RecipesTrash implements TrashSource
     public static function restore(User $user, string $type, int $id): ?string
     {
         $recipe = $type === 'recipe' ? Recipe::onlyTrashed()->find($id) : null;
-        if (! $recipe || app(ShareAccess::class)->roleFor($user, $recipe) === null) {
+        if (! $recipe || ! app(ShareAccess::class)->canEdit($user, $recipe)) {
             return null;
         }
         $recipe->restore();

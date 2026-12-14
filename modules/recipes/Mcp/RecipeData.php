@@ -13,18 +13,18 @@ use Modules\Recipes\RecipeScale;
 use Modules\Shopping\ShoppingList;
 
 // Shared lookups + payload shapes for the Recipes MCP tools. Access follows the web UI: anyone with a
-// role on a recipe (ShareAccess, family visibility by default) can read and edit it, only its creator
+// role on a recipe (ShareAccess, family visibility by default) can read it, an editor or owner edits it (#412), only its creator
 // deletes it, and the family scope comes from CurrentFamily.
 class RecipeData
 {
     /** Image types a recipe photo may be (no HEIC: browsers, and so the widget, can't show it). */
     public const PHOTO_TYPES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
 
-    public static function recipe(User $user, mixed $id): ?Recipe
+    public static function recipe(User $user, mixed $id, bool $edit = false): ?Recipe
     {
         $recipe = Recipe::find((int) $id);
 
-        return $recipe && app(ShareAccess::class)->roleFor($user, $recipe) !== null ? $recipe : null;
+        return $recipe && ($edit ? app(ShareAccess::class)->canEdit($user, $recipe) : app(ShareAccess::class)->canView($user, $recipe)) ? $recipe : null;
     }
 
     /** Short shape for lists. Photos are signed URLs: the widget's sandbox has no Familywell session. */
@@ -175,7 +175,7 @@ class RecipeData
             return null;
         }
 
-        return ShoppingList::query()->visibleTo($user->id)->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])
+        return ShoppingList::query()->editableBy($user->id)->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])
             ->map(fn ($l) => ['id' => $l->id, 'name' => $l->name])->values()->all();
     }
 

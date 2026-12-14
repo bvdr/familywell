@@ -15,15 +15,16 @@ use Modules\Shopping\ShoppingList;
 use Modules\Shopping\ShoppingShop;
 
 // Shared lookups + payload shapes for the Shopping MCP tools. Access follows the web UI: anyone with a
-// role on a list may read and edit it (ShareAccess::roleFor, as ShoppingController does), only its
+// role on a list may read it, an editor or owner may change it (ShareAccess::canView/canEdit, as ShoppingController
+// does; a `viewer` share is read-only, #412), only its
 // creator may delete it, and the family scope comes from CurrentFamily.
 class ShoppingData
 {
-    public static function list(User $user, mixed $id): ?ShoppingList
+    public static function list(User $user, mixed $id, bool $edit = false): ?ShoppingList
     {
         $list = ShoppingList::find((int) $id);
 
-        return $list && app(ShareAccess::class)->roleFor($user, $list) !== null ? $list : null;
+        return $list && ($edit ? app(ShareAccess::class)->canEdit($user, $list) : app(ShareAccess::class)->canView($user, $list)) ? $list : null;
     }
 
     /**
@@ -57,11 +58,11 @@ class ShoppingData
         return [$item, $dup];
     }
 
-    public static function item(User $user, mixed $id): ?ShoppingItem
+    public static function item(User $user, mixed $id, bool $edit = false): ?ShoppingItem
     {
         $item = ShoppingItem::with('list')->find((int) $id);
 
-        return $item && $item->list && self::list($user, $item->list->id) ? $item : null;
+        return $item && $item->list && self::list($user, $item->list->id, $edit) ? $item : null;
     }
 
     public static function listPayload(ShoppingList $l): array

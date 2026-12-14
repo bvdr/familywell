@@ -203,7 +203,7 @@ class TasksController extends Controller
 
     public function updateList(Request $request, TaskList $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
@@ -212,6 +212,9 @@ class TasksController extends Controller
             'archived' => ['sometimes', 'boolean'],
             'visibility' => ['sometimes', 'in:family,invited,private'],
         ]);
+
+        // #412: who can see it is the owner's call (same rule as ShareController::visibility); an editor edits content only.
+        abort_if(array_key_exists('visibility', $data) && ! $this->access->canManage($request->user(), $list), 403);
 
         if (array_key_exists('archived', $data)) {
             $list->archived_at = $data['archived'] ? now() : null;
@@ -279,7 +282,7 @@ class TasksController extends Controller
 
     public function storeTask(Request $request, TaskList $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
 
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -306,7 +309,7 @@ class TasksController extends Controller
     // parent it now belongs to (null = top level). Positions are re-numbered per parent group.
     public function reorderTasks(Request $request, TaskList $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
         $data = $request->validate([
             'order' => ['present', 'array'],
             'order.*.id' => ['required', 'integer'],
@@ -355,7 +358,7 @@ class TasksController extends Controller
     public function updateTask(Request $request, Task $task): RedirectResponse
     {
         // Only list tasks are managed here; project (listless) tasks go through the projects module.
-        abort_unless($task->list && $this->access->roleFor($request->user(), $task->list) !== null, 403);
+        abort_unless($task->list && $this->access->canEdit($request->user(), $task->list), 403);
 
         $actor = $request->user();
         $url = route('tasks.show', $task->list, false);
@@ -393,7 +396,7 @@ class TasksController extends Controller
             unset($data['new_list']);
             if (isset($data['task_list_id']) && $data['task_list_id'] !== $task->task_list_id) {
                 $to = TaskList::find($data['task_list_id']);
-                abort_unless($to && ! $to->archived_at && $task->parent_id === null && $this->access->roleFor($actor, $to) !== null, 403);
+                abort_unless($to && ! $to->archived_at && $task->parent_id === null && $this->access->canEdit($actor, $to), 403);
                 Task::where('parent_id', $task->id)->update(['task_list_id' => $to->id]);
                 $url = route('tasks.show', $to, false);
             } else {
@@ -422,7 +425,7 @@ class TasksController extends Controller
 
     public function destroyTask(Request $request, Task $task): RedirectResponse
     {
-        abort_unless($task->list && $this->access->roleFor($request->user(), $task->list) !== null, 403);
+        abort_unless($task->list && $this->access->canEdit($request->user(), $task->list), 403);
         $list = $task->list;
         $title = $task->title;
         $task->delete(); // cascades to sub-tasks

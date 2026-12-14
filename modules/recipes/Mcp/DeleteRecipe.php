@@ -31,7 +31,7 @@ class DeleteRecipe extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $user = $this->user();
-        $recipe = RecipeData::recipe($user, $request->get('recipe_id'));
+        $recipe = RecipeData::recipe($user, $request->get('recipe_id'), true);
         if (! $recipe) {
             return $this->notFound('Recipe');
         }

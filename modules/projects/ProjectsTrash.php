@@ -32,7 +32,7 @@ class ProjectsTrash implements TrashSource
     {
         if ($type === 'project') {
             $project = Project::onlyTrashed()->find($id);
-            if (! $project || app(ShareAccess::class)->roleFor($user, $project) === null) {
+            if (! $project || ! app(ShareAccess::class)->canEdit($user, $project)) {
                 return null;
             }
             $project->restore();
@@ -43,7 +43,7 @@ class ProjectsTrash implements TrashSource
         $task = $type === 'task' ? Task::onlyTrashed()->whereNull('task_list_id')->find($id) : null;
         $link = $task ? ProjectLink::where(['linkable_type' => 'task', 'linkable_id' => $task->parent_id ?? $task->id])->first() : null;
         $project = $link ? Project::find($link->project_id) : null; // a trashed project: restore the project instead
-        if (! $project || app(ShareAccess::class)->roleFor($user, $project) === null) {
+        if (! $project || ! app(ShareAccess::class)->canEdit($user, $project)) {
             return null;
         }
         $task->restore(); // brings back its trashed parent task first (CascadesTrash)

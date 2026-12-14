@@ -31,7 +31,7 @@ class DeleteList extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $user = $this->user();
-        $list = TaskData::list($user, $request->get('list_id'));
+        $list = TaskData::list($user, $request->get('list_id'), true);
         if (! $list) {
             return $this->notFound('List');
         }

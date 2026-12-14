@@ -116,3 +116,17 @@ it('sets an item\'s primary and alternative stores, promoting each to a shop, an
     // Too-long store names are rejected with the web UI's max:120.
     expect(mcpTool($token, 'shopping_update_item', ['item_id' => $oil['id'], 'alt_stores' => [str_repeat('x', 121)]])[0])->toBeTrue();
 });
+
+it('reads but cannot change a list shared with it as viewer (#412)', function () {
+    [$family, $users, $token] = shoppingToken();
+    CurrentFamily::set($family->id);
+    $list = ShoppingList::createFor($users[1], ['name' => 'Gifts'], 'invited');
+    $item = $list->items()->create(['name' => 'Book', 'created_by' => $users[1]->id]);
+    $list->shares()->create(['user_id' => $users[0]->id, 'role' => 'viewer']);
+
+    expect(mcpTool($token, 'shopping_get_list', ['list_id' => $list->id])[0])->toBeFalse()
+        ->and(mcpTool($token, 'shopping_add_item', ['list_id' => $list->id, 'name' => 'x'])[0])->toBeTrue()
+        ->and(mcpTool($token, 'shopping_update_item', ['item_id' => $item->id, 'bought' => true])[0])->toBeTrue()
+        ->and(mcpTool($token, 'shopping_update_list', ['list_id' => $list->id, 'name' => 'Mine'])[0])->toBeTrue();
+    expect($item->fresh()->bought)->toBeFalse()->and($list->fresh()->name)->toBe('Gifts');
+});

@@ -134,7 +134,7 @@ class ShoppingController extends Controller
 
         // Lists the user can add to (edit access), for the "which list" pick when adding here; default
         // to their own most-recent list.
-        $editable = $lists->filter(fn (ShoppingList $l) => $this->access->roleFor($user, $l) !== null)->sortByDesc('id')->values();
+        $editable = $lists->filter(fn (ShoppingList $l) => $this->access->canEdit($user, $l))->sortByDesc('id')->values();
         $defaultList = $editable->firstWhere('created_by', $user->id) ?? $editable->first();
 
         return Inertia::render('shopping/shop', [
@@ -162,7 +162,7 @@ class ShoppingController extends Controller
             ->filter(fn (ShoppingItem $i) => $this->itemShops($i, $listById) === [])
             ->map(fn (ShoppingItem $i) => $this->presentItem($i, $listById))->values();
 
-        $editable = $lists->filter(fn (ShoppingList $l) => $this->access->roleFor($user, $l) !== null)->sortByDesc('id')->values();
+        $editable = $lists->filter(fn (ShoppingList $l) => $this->access->canEdit($user, $l))->sortByDesc('id')->values();
         $defaultList = $editable->firstWhere('created_by', $user->id) ?? $editable->first();
 
         return Inertia::render('shopping/shop', [
@@ -274,7 +274,7 @@ class ShoppingController extends Controller
         $list = null;
         if (! empty($data['list_id'])) {
             $candidate = ShoppingList::find($data['list_id']);
-            if ($candidate && $this->access->roleFor($user, $candidate) !== null) {
+            if ($candidate && $this->access->canEdit($user, $candidate)) {
                 $list = $candidate;
             }
         }
@@ -673,7 +673,7 @@ class ShoppingController extends Controller
 
     public function updateList(Request $request, ShoppingList $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
@@ -687,6 +687,9 @@ class ShoppingController extends Controller
             'bought' => ['sometimes', 'nullable', 'in:sink,hide'],
             'clean_after_days' => ['sometimes', 'nullable', 'integer', 'in:0,1,3,7,14,30'],
         ]);
+
+        // #412: who can see it is the owner's call (same rule as ShareController::visibility); an editor edits content only.
+        abort_if(array_key_exists('visibility', $data) && ! $this->access->canManage($request->user(), $list), 403);
 
         if (array_key_exists('archived', $data)) {
             $list->archived_at = $data['archived'] ? now() : null;
@@ -714,7 +717,7 @@ class ShoppingController extends Controller
      */
     public function clearBought(Request $request, ShoppingList $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
 
         $list->items()->where('bought', true)->get()->each->delete();
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
@@ -735,7 +738,7 @@ class ShoppingController extends Controller
 
     public function storeItem(Request $request, ShoppingList $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -786,7 +789,7 @@ class ShoppingController extends Controller
     public function parseVoice(Request $request, ShoppingList $list): JsonResponse
     {
         abort_unless(GroceryParser::configured(), 404);
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
         $data = $request->validate(['transcript' => ['required', 'string', 'max:2000']]);
 
         try {
@@ -805,7 +808,7 @@ class ShoppingController extends Controller
     // to the naive result if the model call fails, so paste never depends on the AI being up.
     public function parsePaste(Request $request, ShoppingList $list): JsonResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
         $data = $request->validate(['text' => ['required', 'string', 'max:5000']]);
 
         $items = GroceryParser::splitPasted($data['text']);
@@ -827,7 +830,7 @@ class ShoppingController extends Controller
     // Bulk-insert reviewed voice/AI items into the list in one go.
     public function storeItems(Request $request, ShoppingList $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
 
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:100'],
@@ -844,7 +847,7 @@ class ShoppingController extends Controller
 
     public function updateItem(Request $request, ShoppingItem $item): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $item->list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $item->list), 403);
 
         $wasBought = $item->bought; // captured before the update so we can spot the not-bought -> bought edge
 
@@ -883,7 +886,7 @@ class ShoppingController extends Controller
 
     public function destroyItem(Request $request, ShoppingItem $item): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $item->list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $item->list), 403);
         $list = $item->list;
         $name = $item->name;
         $item->delete();
@@ -972,7 +975,7 @@ class ShoppingController extends Controller
     // Editor opens: materialize the fallback into editable rows, then return them + template options.
     public function ensureAisles(Request $request, ShoppingList $list): JsonResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
         $store = $this->aisleStore($request, $list);
         $this->materializeAisles($store);
 
@@ -985,7 +988,7 @@ class ShoppingController extends Controller
 
     public function storeAisle(Request $request, ShoppingList $list): JsonResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
         $data = $request->validate(['name' => ['required', 'string', 'max:60'], 'icon' => ['required', 'string', 'max:40']]);
         $store = $this->aisleStore($request, $list);
         $this->materializeAisles($store);
@@ -1036,7 +1039,7 @@ class ShoppingController extends Controller
     // Reorder a shop's aisles to the given slug order (drives the walk order in the list + focus mode).
     public function reorderAisles(Request $request, ShoppingList $list): JsonResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
         $data = $request->validate(['slugs' => ['required', 'array'], 'slugs.*' => ['string']]);
         $store = $this->aisleStore($request, $list);
 
@@ -1051,7 +1054,7 @@ class ShoppingController extends Controller
     // Replace this shop's aisles with a starter template.
     public function applyTemplate(Request $request, ShoppingList $list): JsonResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $list) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $list), 403);
         $data = $request->validate(['template' => ['required', 'in:'.implode(',', array_keys(StoreTemplates::TEMPLATES))]]);
         $store = $this->aisleStore($request, $list);
 

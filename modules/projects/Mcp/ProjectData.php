@@ -15,18 +15,18 @@ use Modules\Projects\ProjectsController;
 use Modules\Tasks\Task;
 
 // Shared lookups + payload shapes for the Projects MCP tools. Access follows ProjectsController exactly:
-// anyone with a role on a project (ShareAccess::roleFor) can view and edit it and its tasks, a private
+// anyone with a role on a project can view it, an editor or owner can edit it and its tasks (#412), a private
 // project of another member is invisible, and the family scope comes from CurrentFamily.
 class ProjectData
 {
     public const STATUSES = ProjectsController::STATUSES;
 
     /** A project the user can see, or null (missing, other family, or private to others). */
-    public static function project(User $user, mixed $id): ?Project
+    public static function project(User $user, mixed $id, bool $edit = false): ?Project
     {
         $project = Project::find((int) $id);
 
-        return $project && app(ShareAccess::class)->roleFor($user, $project) !== null ? $project : null;
+        return $project && ($edit ? app(ShareAccess::class)->canEdit($user, $project) : app(ShareAccess::class)->canView($user, $project)) ? $project : null;
     }
 
     /**
@@ -35,12 +35,12 @@ class ProjectData
      *
      * @return array{0: Task, 1: Project}|null
      */
-    public static function task(User $user, mixed $id): ?array
+    public static function task(User $user, mixed $id, bool $edit = false): ?array
     {
         $task = Task::find((int) $id);
         $project = $task ? Project::forTask($task) : null;
 
-        return $project && self::project($user, $project->id) ? [$task, $project] : null;
+        return $project && self::project($user, $project->id, $edit) ? [$task, $project] : null;
     }
 
     /**

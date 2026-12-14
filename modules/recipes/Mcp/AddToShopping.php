@@ -44,7 +44,7 @@ class AddToShopping extends Tool
             return Response::error('This connection can\'t add to shopping lists (Shopping is off for the family, or the connection has no "Read & write" for Shopping).');
         }
         $list = ShoppingList::find((int) $request->get('list_id'));
-        if (! $list || $list->archived_at || app(ShareAccess::class)->roleFor($user, $list) === null) {
+        if (! $list || $list->archived_at || ! app(ShareAccess::class)->canEdit($user, $list)) {
             return $this->notFound('Shopping list');
         }
 

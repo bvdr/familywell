@@ -39,7 +39,7 @@ class CalendarTrash implements TrashSource
             $task = Task::onlyTrashed()->whereNull('task_list_id')->find($id);
             $link = $task ? CalendarEventLink::where(['linkable_type' => 'task', 'linkable_id' => $task->parent_id ?? $task->id])->first() : null;
             $event = $link ? CalendarEvent::find($link->event_id) : null; // a trashed event: restore the event instead
-            if (! $event || app(ShareAccess::class)->roleFor($user, $event) === null) {
+            if (! $event || ! app(ShareAccess::class)->canEdit($user, $event)) {
                 return null;
             }
             $task->restore(); // brings back its trashed parent to-do first (CascadesTrash)
@@ -50,7 +50,7 @@ class CalendarTrash implements TrashSource
         if ($type === 'mark' || $type === 'day_note') {
             $row = ($type === 'mark' ? CalendarEventMark::class : CalendarEventDayNote::class)::onlyTrashed()->find($id);
             $event = $row ? CalendarEvent::find($row->event_id) : null; // a trashed event: restore the event instead
-            if (! $event || app(ShareAccess::class)->roleFor($user, $event) === null) {
+            if (! $event || ! app(ShareAccess::class)->canEdit($user, $event)) {
                 return null;
             }
             $row->restore();
@@ -59,7 +59,7 @@ class CalendarTrash implements TrashSource
         }
 
         $event = $type === 'calendar_event' ? CalendarEvent::onlyTrashed()->find($id) : null;
-        if (! $event || app(ShareAccess::class)->roleFor($user, $event) === null) {
+        if (! $event || ! app(ShareAccess::class)->canEdit($user, $event)) {
             return null;
         }
         $event->restore();

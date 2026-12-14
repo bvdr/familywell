@@ -31,7 +31,7 @@ class TasksTrash implements TrashSource
             default => null,
         };
         $list = $model instanceof Task ? $model->list : $model;
-        if (! $model || ! $list || app(ShareAccess::class)->roleFor($user, $list) === null) {
+        if (! $model || ! $list || ! app(ShareAccess::class)->canEdit($user, $list)) {
             return null;
         }
         $model->restore();

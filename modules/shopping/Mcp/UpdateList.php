@@ -43,7 +43,7 @@ class UpdateList extends Tool
             'store' => ['sometimes', 'nullable', 'string', 'max:120'],
             'archived' => ['sometimes', 'boolean'],
         ]);
-        $list = ShoppingData::list($this->user(), $data['list_id']);
+        $list = ShoppingData::list($this->user(), $data['list_id'], true);
         if (! $list) {
             return $this->notFound('List');
         }

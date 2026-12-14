@@ -33,11 +33,11 @@ class ProjectsServiceProvider extends ServiceProvider
         // posts, call the builder"), or a task in an existing project. A project task goes to the project the input
         // names, else the project on screen; with neither there's no guess (the card says so on Add), since a stray
         // project task is worse than the person picking Classic.
-        $projects = fn (User $user) => Project::visibleTo($user->id)->whereNull('archived_at')->orderBy('position');
+        $projects = fn (User $user) => Project::editableBy($user->id)->whereNull('archived_at')->orderBy('position');
         $pickProject = function (User $user, AddContext $ctx, array $v) use ($projects): ?Project {
             $named = filled($v['project'] ?? null) ? $projects($user)->whereRaw('lower(name) = ?', [mb_strtolower(trim((string) $v['project']))])->first() : null;
 
-            return $named ?? ($ctx->module === 'projects' && $ctx->entityId ? ProjectData::project($user, $ctx->entityId) : null);
+            return $named ?? ($ctx->module === 'projects' && $ctx->entityId ? ProjectData::project($user, $ctx->entityId, true) : null);
         };
         AddKinds::register('project', 'projects', [
             'fields' => [

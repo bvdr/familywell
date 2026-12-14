@@ -31,7 +31,7 @@ class DeleteItem extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $user = $this->user();
-        $item = ShoppingData::item($user, $request->get('item_id'));
+        $item = ShoppingData::item($user, $request->get('item_id'), true);
         if (! $item) {
             return $this->notFound('Item');
         }

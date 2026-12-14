@@ -45,7 +45,7 @@ class CreateTask extends Tool
             'parent_id' => ['nullable', 'integer'],
         ]);
         $user = $this->user();
-        $list = TaskData::list($user, $data['list_id']);
+        $list = TaskData::list($user, $data['list_id'], true);
         if (! $list) {
             return $this->notFound('List');
         }

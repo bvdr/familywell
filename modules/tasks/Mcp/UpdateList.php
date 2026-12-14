@@ -44,7 +44,7 @@ class UpdateList extends Tool
             'icon' => ['sometimes', 'string', 'max:20'],
             'archived' => ['sometimes', 'boolean'],
         ]);
-        $list = TaskData::list($this->user(), $data['list_id']);
+        $list = TaskData::list($this->user(), $data['list_id'], true);
         if (! $list) {
             return $this->notFound('List');
         }

@@ -31,7 +31,7 @@ class DeleteTask extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $found = ProjectData::task($this->user(), $request->get('task_id'));
+        $found = ProjectData::task($this->user(), $request->get('task_id'), true);
         if (! $found) {
             return $this->notFound('Project task');
         }

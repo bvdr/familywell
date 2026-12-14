@@ -45,7 +45,7 @@ class UpdateNote extends Tool
             'folder' => ['sometimes', 'nullable', 'string', 'max:255'],
             'pinned' => ['sometimes', 'boolean'],
         ]);
-        $note = NoteData::note($this->user(), $data['note_id']);
+        $note = NoteData::note($this->user(), $data['note_id'], true);
         if (! $note) {
             return $this->notFound('Note');
         }

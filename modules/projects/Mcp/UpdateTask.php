@@ -47,7 +47,7 @@ class UpdateTask extends Tool
             'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::in(ProjectData::memberIds())],
             'done' => ['sometimes', 'boolean'],
         ]);
-        $found = ProjectData::task($this->user(), $data['task_id']);
+        $found = ProjectData::task($this->user(), $data['task_id'], true);
         if (! $found) {
             return $this->notFound('Project task');
         }
