@@ -1151,6 +1151,7 @@ export default function ListDetail({
                 open={settingsOpen}
                 onOpenChange={setSettingsOpen}
                 list={list}
+                canManage={!!share?.canManage}
                 defaults={defaults}
                 shops={shops.map((name) => ({ name, logo: shopLogos[name] ?? null }))}
                 boughtCount={boughtCount}

@@ -90,7 +90,8 @@ export default function ListDetail({ list, share, members, tasks, lastDone, fami
                         <Pencil className="size-4" /> {t('tasks.edit_list')}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    {visibility === 'family' ? (
+                    {/* Only the owner decides who sees the list (#412); the server refuses it to anyone else. */}
+                    {!share?.canManage ? null : visibility === 'family' ? (
                         <DropdownMenuItem onSelect={() => setVisibility('private')}>
                             <Lock className="size-4" /> {t('tasks.make_private')}
                         </DropdownMenuItem>
