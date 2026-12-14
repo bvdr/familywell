@@ -6,6 +6,7 @@ use App\Mcp\Tool;
 use App\Support\Dashboard\DashboardAgenda;
 use App\Support\Dashboard\DashboardItems;
 use App\Support\Mcp\McpTools;
+use App\Support\Tenancy\FamilyClock;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -20,13 +21,15 @@ class GetToday extends Tool
 
     protected ?string $app = 'today';
 
-    protected string $description = "What's on for this person: open dated items (tasks, shopping items) due today or this week, overdue ones included, plus what they recently opened. Only covers modules this connection may read.";
+    protected string $description = 'Use this when the user asks what is on today or this week. Returns this person\'s open dated items (tasks, shopping items, project and calendar to-dos, events) due today or later this week, including overdue ones, plus the FamilyWell pages they opened recently. Only covers modules this connection may read. Read-only.';
+
+    protected string $title = 'Get today\'s agenda';
 
     public function handle(Request $request): Response|ResponseFactory
     {
         // Same providers as the web dashboard, limited to the modules this token can read.
         $readable = array_keys(McpTools::accessFromScopes($this->tokenScopes()));
-        $today = now()->toDateString();
+        $today = FamilyClock::today(); // the family's day, same as Home (DashboardData)
 
         $agenda = collect(DashboardAgenda::collect($readable))->sortBy('dueDate')->values()
             ->map(fn ($i) => [

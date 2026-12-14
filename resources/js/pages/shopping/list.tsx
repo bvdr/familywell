@@ -1,57 +1,50 @@
 import { useAddAction } from '@/lib/add-action';
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    Archive,
     Calendar,
     Check,
     ChevronLeft,
-    ChevronRight,
     ClipboardPaste,
-    Copy,
-    LayoutList,
+    EyeOff,
     Loader2,
     Lock,
     Mic,
     Minus,
     MoreHorizontal,
-    Pencil,
     Plus,
+    ShoppingBasket,
     ShoppingCart,
-    Sparkles,
     Store,
     Trash2,
-    UnfoldVertical,
-    UserCheck,
     UserPlus,
-    Users,
     X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { syncThemeColor } from '@/hooks/use-appearance';
 import { createPortal } from 'react-dom';
 
-import { AisleEditor } from '@/components/aisle-editor';
 import { DuplicateWarning } from '@/components/duplicate-warning';
 import { MemberAvatar } from '@/components/member-avatar';
 import { Picker } from '@/components/picker';
+import { SettingsSwitch } from '@/components/settings-ui';
 import { ShareSheet, type ShareState } from '@/components/share-sheet';
+import { ListSettingsSheet, type ListDefaults, type ListPrefs } from '@/components/shopping/list-settings-sheet';
+import { IOS, VoiceListening } from '@/components/shopping/voice-listening';
+import { VoiceMicIntro } from '@/components/shopping/voice-mic-intro';
+import { VoiceReview } from '@/components/shopping/voice-review';
 import { Button } from '@/components/ui/button';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuSeparator,
-    DropdownMenuSub,
-    DropdownMenuSubContent,
-    DropdownMenuSubTrigger,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ResponsiveModal } from '@/components/ui/responsive-modal';
 import { useOptimistic } from '@/hooks/use-optimistic';
+import { useVoice, voiceSupported } from '@/hooks/use-voice';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
-import { aisleIcon, bumpQuantity, getVoiceLang, LIST_COLORS, LIST_ICONS, listColor, listIcon, normalizeItemName } from '@/lib/shopping';
+import { backClick } from '@/lib/nav-origin';
+import { save } from '@/lib/save';
+import { aisleIcon, bumpQuantity, getVoiceLang, normalizeItemName, setVoiceLang } from '@/lib/shopping';
+import { newClientKey, PendingAdds, saveTick, send, useQueuedBought } from '@/lib/shopping-outbox';
 import { type BreadcrumbItem } from '@/types';
 
 type Member = { id: number; name: string };
@@ -67,7 +60,7 @@ type Item = {
     store: string | null; // primary shop; null => inherits the list's store
     altStores: string[]; // also-available-at shops
 };
-type List = { id: number; name: string; store: string | null; color: string; icon: string; archived: boolean; visibility: string };
+type List = ListPrefs & { archived: boolean };
 
 type Draft = {
     name: string;
@@ -82,13 +75,6 @@ type Draft = {
 const emptyDraft: Draft = { name: '', quantity: '', department: 'other', assigned_to: null, note: '', due_date: '', store: '', alt_stores: [] };
 const FOCUS_ALL = '__all__'; // focus-mode sentinel: show every shop's items in one run
 
-// Visibility options for the edit-list drawer (mirrors the new-list drawer on the index).
-const VISIBILITY = [
-    { key: 'family', icon: Users, titleKey: 'shopping.visibility_family_title', subKey: 'shopping.visibility_family_sub' },
-    { key: 'invited', icon: UserCheck, titleKey: 'shopping.visibility_invited_title', subKey: 'shopping.visibility_invited_sub' },
-    { key: 'private', icon: Lock, titleKey: 'shopping.visibility_private_title', subKey: 'shopping.visibility_private_sub' },
-] as const;
-
 function AssigneeBadge({ member }: { member?: Member }) {
     if (!member) return null;
     return <MemberAvatar userId={member.id} name={member.name} className="size-6 text-[10px]" />;
@@ -100,29 +86,49 @@ type Parsed = { name: string; quantity: string; department: string; note: string
 type Aisle = { slug: string; name: string; icon: string };
 
 // Minimal shape of the native SpeechRecognition API (not in the TS DOM lib; Chrome/Safari incl. iOS).
-type SpeechResultEvent = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
+// isFinal: the browser won't change that part any more; the rest (interim) is its live guess, drawn dimmed.
+type SpeechResultEvent = { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> };
 type SpeechRec = {
     continuous: boolean;
     interimResults: boolean;
     lang: string;
     onresult: (e: SpeechResultEvent) => void;
     onend: () => void;
+    onerror: (e: { error: string }) => void;
     start: () => void;
     stop: () => void;
 };
 type SpeechCtor = new () => SpeechRec;
 
+// The mic intro (design S3a) shows once per device: after "Allow microphone" the browser remembers the answer itself.
+// try/catch: storage can throw (private mode); then the intro just shows again next time.
+const MIC_INTRO_KEY = 'familywell:micIntroSeen';
+const micIntroSeen = () => {
+    try {
+        return localStorage.getItem(MIC_INTRO_KEY) === '1';
+    } catch {
+        return false;
+    }
+};
+const markMicIntroSeen = () => {
+    try {
+        localStorage.setItem(MIC_INTRO_KEY, '1');
+    } catch {
+        /* shows again next time */
+    }
+};
+
 export default function ListDetail({
     list: serverList,
-    items,
+    items: serverItems,
     members,
     aislesByStore,
     defaultAisles,
     share,
     stores,
     shops = [],
-    shopIds = {},
-    aiEnabled,
+    shopLogos = {},
+    defaults,
 }: {
     list: List;
     items: Item[];
@@ -132,8 +138,8 @@ export default function ListDetail({
     share: ShareState;
     stores: string[];
     shops?: string[];
-    shopIds?: Record<string, number>;
-    aiEnabled: boolean;
+    shopLogos?: Record<string, string | null>;
+    defaults: ListDefaults;
 }) {
     const t = useT();
     // Optimistic list fields: rename / visibility / edit-drawer saves render instantly by shadowing the
@@ -141,14 +147,32 @@ export default function ListDetail({
     // Cleared on settle (success or error), at which point the reloaded prop is authoritative again.
     const listOpt = useOptimistic<Partial<List>>();
     const list: List = { ...serverList, ...listOpt.get(serverList.id, {}) };
-    const [hideCompleted, setHideCompleted] = useState(false);
-    const [sortAz, setSortAz] = useState(false);
+    // The list's own Sort / Bought items (List settings, S2b), else the family's Shopping settings.
+    const sort = list.sort ?? defaults.sort;
+    // Hide bought (S2a) is remembered per list on this device; until it's touched it starts from Bought items.
+    const hideKey = `shopping.hideBought.${list.id}`;
+    const [hideBought, setHideBoughtState] = useState(() => {
+        try {
+            const v = localStorage.getItem(hideKey);
+            if (v !== null) return v === '1';
+        } catch {
+            /* storage blocked (private mode): fall through to the list's setting */
+        }
+        return (list.bought ?? defaults.bought) === 'hide';
+    });
+    const setHideBought = (v: boolean) => {
+        setHideBoughtState(v);
+        try {
+            localStorage.setItem(hideKey, v ? '1' : '0');
+        } catch {
+            /* not remembered, still applies for this visit */
+        }
+    };
+    const [shopFilter, setShopFilter] = useState(''); // '' = All; else only what you can get at that shop
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const [focus, setFocus] = useState(false); // full-screen "shopping mode" overlay
     const [focusStore, setFocusStore] = useState(''); // which shop the focus run is for
     const [sharing, setSharing] = useState(false);
-    const [editingTitle, setEditingTitle] = useState(false);
-    const [title, setTitle] = useState(list.name);
-    const [aislesOpen, setAislesOpen] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null); // null = closed; 0 = new item; >0 = editing
     const [draft, setDraft] = useState<Draft>(emptyDraft);
     const [extraStores, setExtraStores] = useState<string[]>([]); // stores typed in the sheet this session
@@ -160,14 +184,36 @@ export default function ListDetail({
     // Which input the review screen came from, so Redo / "add more" go back to the same one.
     const [mode, setMode] = useState<'voice' | 'paste'>('voice');
     const [transcript, setTranscript] = useState('');
+    // The tail of `transcript` the browser may still rewrite (interim results): the listening screen dims it.
+    const [interim, setInterim] = useState('');
     const [listening, setListening] = useState(false);
-    // Dictation language is chosen on the module Settings page; read the saved choice on mount.
-    const [voiceLang] = useState(getVoiceLang);
+    // The recognizer's last error code (e.g. 'no-speech', 'audio-capture', 'network'), shown on the listening screen.
+    // Before, every error but a refusal was swallowed, so a failing recognizer looked like a frozen "Listening" screen.
+    const [voiceError, setVoiceError] = useState<string | null>(null);
+    // "Type" on the listening screen: the same overlay with the textarea instead (what was said so far kept).
+    const [typing, setTyping] = useState(false);
+    // S3a over the listening screen: 'intro' before the first-ever listen, 'denied' after the mic was refused.
+    const [micIntro, setMicIntro] = useState<'intro' | 'denied' | null>(null);
+    // Dictation language: the Shopping settings choice (per device), also switchable from the listening screen's EN pill.
+    const [voiceLang, setLang] = useState(getVoiceLang);
+    // S3b "Pause for 2 seconds and I'll wrap up": reset on every result, fires Done after 2s without one.
+    const silenceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
     const [parsing, setParsing] = useState(false);
     const [parsed, setParsed] = useState<Parsed[]>([]);
     const recRef = useRef<{ stop: () => void } | null>(null);
     // Web Speech API is a native browser feature (Chrome/Safari incl. iOS); when absent we fall back to typing.
-    const speechSupported = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+    // The phone's status bar takes <meta theme-color> (iOS and Android): paint it ink while the full-screen ink voice
+    // screens (mic intro, listening) are up, so the top isn't a light strip above them; back to the page colour after.
+    const inkScreen = voiceOpen && stage !== 'review' && (micIntro !== null || (stage === 'voice' && !typing));
+    useEffect(() => {
+        if (!inkScreen) return;
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#121100'); // --color-ink
+        return syncThemeColor;
+    }, [inkScreen]);
+    // iPhone records instead of using Web Speech (see the recorder below), so there it needs MediaRecorder.
+    const speechSupported = IOS
+        ? voiceSupported()
+        : typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
 
     const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
 
@@ -175,7 +221,14 @@ export default function ListDetail({
     // background request + prop reload become authoritative. render THESE, not the raw server fields.
     const bought = useOptimistic<boolean>();
     const removed = useOptimistic<boolean>();
-    const isBought = (i: Item) => bought.get(i.id, i.bought);
+    // Item edits (the edit sheet's autosave, a quantity bump): the row under the sheet shows the new name/qty/shop as
+    // soon as the sheet closes, instead of the old values until the save + reload land. Shadowing the server items
+    // here makes every `items` read below optimistic, like `list` above. Cleared when the save settles (or fails).
+    const edited = useOptimistic<Partial<Item>>();
+    const items = serverItems.map((i) => (edited.has(i.id) ? { ...i, ...edited.get(i.id, {}) } : i));
+    // A tick queued offline (lib/shopping-outbox) wins over everything until it has synced.
+    const queuedBought = useQueuedBought();
+    const isBought = (i: Item) => queuedBought.get(i.id) ?? bought.get(i.id, i.bought);
     const isGone = (i: Item) => removed.get(i.id, false);
 
     const breadcrumbs: BreadcrumbItem[] = [
@@ -222,14 +275,6 @@ export default function ListDetail({
         return [...byStore.keys()].sort(storeOrder).map((s) => ({ store: s, aisles: groupByAisle(byStore.get(s)!, aislesFor(s || null)) }));
     };
 
-    const storeGroups = useMemo(() => {
-        let visible = liveItems.filter((i) => (hideCompleted ? !isBought(i) : true));
-        if (sortAz) visible = [...visible].sort((a, b) => a.name.localeCompare(b.name));
-        return groupByStore(visible);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [items, list, aislesByStore, defaultAisles, hideCompleted, sortAz, bought, removed]);
-    const multiStore = storeGroups.length > 1;
-
     // Focus mode is per shop: the store chips are every shop with something still to get (primary or
     // alternative); the selected shop's run shows the items available there, grouped by its aisles.
     const focusStores = useMemo(() => {
@@ -264,63 +309,61 @@ export default function ListDetail({
     const focusEmpty = focusStoreGroups.every((g) => g.aisles.length === 0);
     const doneItems = liveItems.filter((i) => isBought(i) && (focusStore === FOCUS_ALL || availableAt(i, focusStore)));
 
+    // The page (S2). Shop chips: every shop with something still to get (primary or alternative), with what's left
+    // there; only when there's more than one. A chip whose shop ran out falls back to All.
+    const shopCounts = focusStores
+        .filter((s) => s && s !== FOCUS_ALL)
+        .map((s) => ({ shop: s, count: focusUnbought.filter((i) => availableAt(i, s)).length }));
+    const filterShop = shopCounts.some((c) => c.shop === shopFilter) ? shopFilter : '';
+    const inView = liveItems.filter((i) => !filterShop || availableAt(i, filterShop));
+    // Hide bought (S2a): ticked items leave the page, fully bought aisles go with them, a line at the end counts them.
+    const hiddenCount = hideBought ? inView.filter((i) => isBought(i)).length : 0;
+    const shown = hideBought ? inView.filter((i) => !isBought(i)) : inView;
+    // Bought items sink to the bottom of their aisle. By aisle: one card per aisle in the shop's walk order (the chip's
+    // shop, else the list's); A–Z and As added: one card. ponytail: All groups by the list shop's aisles, so an item
+    // whose aisle only exists at another shop lands in Other there; pick that shop's chip to see its own aisles.
+    const sinkBought = (xs: Item[]) => [...xs.filter((i) => !isBought(i)), ...xs.filter((i) => isBought(i))];
+    const groups: { aisle: Aisle | null; items: Item[] }[] =
+        sort === 'aisle'
+            ? groupByAisle(shown, aislesFor(filterShop || list.store)).map((g) => ({ ...g, items: sinkBought(g.items) }))
+            : shown.length
+              ? [{ aisle: null, items: sinkBought(sort === 'az' ? [...shown].sort((a, b) => a.name.localeCompare(b.name)) : shown) }]
+              : [];
+    // An item's shop shows under its name only when it isn't the one the page is grouped by ("2 · Lidl").
+    const pageShop = filterShop || list.store || '';
+    const subLine = (i: Item) => [i.quantity, i.note, itemStore(i) !== pageShop && itemStore(i)].filter(Boolean).join(' · ');
+
+    // "Bananas in the cart · Undo" after a tick (S2); a few seconds, or until the next tick.
+    const [toast, setToast] = useState<Item | null>(null);
+    useEffect(() => {
+        if (!toast) return;
+        const id = setTimeout(() => setToast(null), 4000);
+        return () => clearTimeout(id);
+    }, [toast]);
+
+    // Sends the new value, not the bare toggle: a queued tick that replays (or a fast double tap) sets the
+    // state instead of flipping it again. With no connection the tick waits in the outbox.
     const toggle = (item: Item) => {
-        bought.set(item.id, !isBought(item));
-        router.patch(
-            route('shopping.items.update', item.id),
-            {},
-            { preserveScroll: true, preserveState: true, onSuccess: () => bought.clear(item.id), onError: () => bought.clear(item.id) },
-        );
+        const next = !isBought(item);
+        bought.set(item.id, next);
+        setToast(next ? item : null);
+        void saveTick({
+            kind: 'bought',
+            key: newClientKey(),
+            method: 'patch',
+            url: route('shopping.items.update', item.id),
+            data: { bought: next },
+            itemId: item.id,
+        }).then(() => bought.clear(item.id));
     };
     const remove = (item: Item) => {
         removed.set(item.id, true);
-        router.delete(route('shopping.items.destroy', item.id), {
-            preserveScroll: true,
-            preserveState: true,
-            onError: () => removed.clear(item.id),
-        });
+        void save('delete', route('shopping.items.destroy', item.id)).then(() => removed.clear(item.id));
     };
 
     const patchList = (data: Partial<List>) => {
         listOpt.set(list.id, { ...listOpt.get(list.id, {}), ...data });
-        router.patch(route('shopping.lists.update', list.id), data, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => listOpt.clear(list.id),
-            onError: () => listOpt.clear(list.id),
-        });
-    };
-
-    const saveTitle = () => {
-        setEditingTitle(false);
-        if (title.trim() && title !== list.name) patchList({ name: title.trim() });
-    };
-
-    // Full "Edit list" drawer (name, shop, colour/icon, visibility) — like the new-list drawer plus a
-    // shop. Setting the shop makes every item WITHOUT its own shop inherit it (via itemStore/itemShops),
-    // so no item rows are rewritten; clearing it drops them back to "no shop".
-    const [editingList, setEditingList] = useState(false);
-    const [listForm, setListForm] = useState({
-        name: list.name,
-        store: list.store ?? '',
-        color: list.color,
-        icon: list.icon,
-        visibility: list.visibility,
-    });
-    const openEditList = () => {
-        setListForm({ name: list.name, store: list.store ?? '', color: list.color, icon: list.icon, visibility: list.visibility });
-        setEditingList(true);
-    };
-    const saveList = () => {
-        if (!listForm.name.trim()) return;
-        patchList({
-            name: listForm.name.trim(),
-            store: listForm.store || null,
-            color: listForm.color,
-            icon: listForm.icon,
-            visibility: listForm.visibility,
-        });
-        setEditingList(false);
+        void save('patch', route('shopping.lists.update', list.id), data).then(() => listOpt.clear(list.id));
     };
 
     const openNew = () => {
@@ -330,7 +373,7 @@ export default function ListDetail({
         setDraft({ ...emptyDraft, store: (focus && focusStore !== FOCUS_ALL ? focusStore : list.store) || '' });
         setEditingId(0);
     };
-    useAddAction(() => openNew());
+    useAddAction(() => openNew(), { label: 'add.page_shopping_item', icon: ShoppingCart });
     const openEdit = (item: Item) => {
         skipAutosave.current = true;
         setDraft({
@@ -346,8 +389,25 @@ export default function ListDetail({
         setEditingId(item.id);
     };
     const buildPayload = (d: Draft) => ({ ...d, name: d.name.trim(), due_date: d.due_date || null, store: d.store || null });
-    const patchItem = (id: number) =>
-        router.patch(route('shopping.items.update', id), buildPayload(draft), { preserveScroll: true, preserveState: true });
+    // Saves fields of an existing item, overlaying them on the row right away (see `edited`). `fields` is the same
+    // change in the Item's own (camelCase) shape; the payload is what the controller takes.
+    const saveItem = (id: number, payload: Record<string, unknown>, fields: Partial<Item>) => {
+        edited.set(id, { ...edited.get(id, {}), ...fields });
+        void save('patch', route('shopping.items.update', id), payload).then(() => edited.clear(id));
+    };
+    const patchItem = (id: number) => {
+        const p = buildPayload(draft);
+        saveItem(id, p, {
+            name: p.name,
+            quantity: p.quantity || null,
+            department: p.department,
+            assignedTo: p.assigned_to,
+            note: p.note || null,
+            dueDate: p.due_date,
+            store: p.store,
+            altStores: p.alt_stores,
+        });
+    };
     // Only the "Add item" (new item) button commits; editing an existing item auto-saves (below).
     // `adding` guards against a double-tap creating duplicate items.
     const [adding, setAdding] = useState(false);
@@ -357,12 +417,21 @@ export default function ListDetail({
     const addItem = (addAnyway = false) => {
         if (!draft.name.trim() || adding) return;
         setAdding(true);
-        router.post(
-            route('shopping.items.store', list.id),
-            { ...buildPayload(draft), add_anyway: addAnyway },
+        const data = { ...buildPayload(draft), add_anyway: addAnyway, client_key: newClientKey() };
+        send(
+            {
+                kind: 'add',
+                key: data.client_key,
+                method: 'post',
+                url: route('shopping.items.store', list.id),
+                data,
+                page: window.location.pathname,
+                name: data.name,
+            },
             {
                 preserveScroll: true,
                 onSuccess: () => setEditingId(null),
+                onQueued: () => setEditingId(null),
                 onError: (errors) => setDupWarning(errors.add_anyway ?? null),
                 onFinish: () => setAdding(false),
             },
@@ -374,7 +443,7 @@ export default function ListDetail({
     const dupBump = dupItem ? bumpQuantity(dupItem.quantity) : null;
     const bumpExisting = () => {
         if (!dupItem || dupBump === null) return;
-        router.patch(route('shopping.items.update', dupItem.id), { quantity: dupBump }, { preserveScroll: true, preserveState: true });
+        saveItem(dupItem.id, { quantity: dupBump }, { quantity: dupBump });
         setEditingId(null);
     };
     useEffect(() => setDupWarning(null), [draft.name, editingId]);
@@ -407,43 +476,139 @@ export default function ListDetail({
 
     const openVoice = (from: 'voice' | 'paste' = 'voice') => {
         setTranscript('');
+        setInterim('');
+        setTyping(false);
+        setMicIntro(null);
         setParsed([]);
         setMode(from);
         setStage(from);
         setVoiceOpen(true);
+        if (from !== 'voice' || !speechSupported) return;
+        // The first time on this device: the intro first; its Allow tap starts listening (and the system prompts).
+        if (!micIntroSeen()) setMicIntro('intro');
+        // Straight into listening (design S3b), inside this tap: iOS only starts recognition from a user gesture.
+        else startListening(voiceLang);
     };
     // "Paste a list": same overlay + review + bulk-add as voice, just a textarea and the line-aware
     // server split (shopping.paste) instead of dictation.
     const openPaste = () => openVoice('paste');
-    const closeVoice = () => {
+    const stopListening = () => {
+        clearTimeout(silenceRef.current);
         recRef.current?.stop();
+        recRef.current = null;
         setListening(false);
+    };
+    const closeVoice = () => {
+        stopListening();
         setVoiceOpen(false);
     };
+
+    // iPhone/iPad: record and transcribe on the server (the "Just say it" recorder, Whisper) instead of Web Speech.
+    // There webkitSpeechRecognition started, held the mic (orange dot) and never returned a word or an error, in the
+    // Home Screen app at least (WebKit bug 225298: not available in Home Screen web apps) and with continuous mode
+    // (reported deaf on iOS in Safari too). The recorder works in both. Words arrive every ~4s instead of live, and
+    // Whisper detects the language itself. Free, but it needs AI points left (409 'out').
+    const heardRef = useRef(''); // the latest words from the recorder (its callbacks outlive renders)
+    const levelRef = useRef(0); // its loudness, read by the waveform every frame (no re-render per level)
+    const lastLoudRef = useRef(0);
+    const finishingRef = useRef(false);
+    const recorder = useVoice(
+        (text) => {
+            heardRef.current = text;
+            setTranscript(text);
+        },
+        (level) => {
+            levelRef.current = level;
+            const now = performance.now();
+            if (level > 0.08) lastLoudRef.current = now;
+            // The same "pause and I'll wrap up" as Web Speech's 2s silence timer: quiet for 2.5s after words came in.
+            else if (heardRef.current.trim() && now - lastLoudRef.current > 2500) void finishRecording();
+        },
+    );
+    // Stop, get the final words for the whole recording, then sort them (or open typing when nothing was said).
+    const finishRecording = async () => {
+        if (finishingRef.current) return;
+        finishingRef.current = true;
+        clearTimeout(silenceRef.current);
+        setParsing(true); // the Done spinner while the last words are read
+        await recorder.stop();
+        recRef.current = null;
+        setListening(false);
+        finishingRef.current = false;
+        setParsing(false);
+        if (heardRef.current.trim()) void runParseRef.current(heardRef.current);
+        else setTyping(true);
+    };
+    // A refused mic: the intro's denied state; no points left or the reader down: the message on the listening screen.
+    useEffect(() => {
+        if (!recorder.error) return;
+        recRef.current = null;
+        setListening(false);
+        if (recorder.error === 'denied') setMicIntro('denied');
+        else setVoiceError(recorder.error);
+    }, [recorder.error]);
 
     // Start dictation in a specific language. The Web Speech API can't auto-detect the spoken language,
     // it needs a BCP-47 code up front, so the user picks via the chips (default Romanian, remembered).
     const startListening = (lang: string) => {
+        if (IOS) {
+            stopListening();
+            setVoiceError(null);
+            heardRef.current = '';
+            lastLoudRef.current = performance.now();
+            void recorder.start(); // inside the tap: getUserMedia and the AudioContext need the gesture
+            recRef.current = { stop: recorder.cancel };
+            setListening(true);
+            return;
+        }
         const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
         const SR = w.SpeechRecognition ?? w.webkitSpeechRecognition;
         if (!SR) return;
+        stopListening(); // Redo / a new language: one recognizer at a time
+        setVoiceError(null);
         const rec = new SR();
         rec.continuous = true;
         rec.interimResults = true;
         rec.lang = lang;
         rec.onresult = (e: SpeechResultEvent) => {
-            let text = '';
-            for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
-            setTranscript(text);
+            let done = '';
+            let live = '';
+            for (let i = 0; i < e.results.length; i++) {
+                if (e.results[i].isFinal) done += e.results[i][0].transcript;
+                else live += e.results[i][0].transcript;
+            }
+            setTranscript(done + live);
+            setInterim(live);
+            clearTimeout(silenceRef.current);
+            // Through a ref: this closure is from the render that started listening, and runParse reads `mode`.
+            silenceRef.current = setTimeout(() => runParseRef.current(done + live), 2000);
         };
-        rec.onend = () => setListening(false);
+        // Only the current recognizer may flip the state: a stopped one ends AFTER its replacement started.
+        rec.onend = () => {
+            if (recRef.current === rec) setListening(false);
+        };
+        // Mic or speech recognition refused (now or earlier): the intro's denied state, with the way back and Type.
+        rec.onerror = (e) => {
+            // 'aborted' is our own stop() (Redo, language change, close): not an error.
+            if (recRef.current !== rec || e.error === 'aborted') return;
+            stopListening();
+            if (e.error === 'not-allowed' || e.error === 'service-not-allowed') setMicIntro('denied');
+            else setVoiceError(e.error);
+        };
         rec.start();
         recRef.current = rec;
         setListening(true);
     };
-    const toggleListening = () => {
-        if (listening) recRef.current?.stop();
-        else startListening(voiceLang);
+    // The review's "already on this list" row: the active item it matches (same normalized name as the server's check).
+    const reviewDup = (it: Parsed) =>
+        it.on_list ? liveItems.find((i) => !isBought(i) && normalizeItemName(i.name) === normalizeItemName(it.name)) : undefined;
+    // From the review: Redo / "Add more by voice" go back to the input they came from, listening again (design S3 -> S3b).
+    const backToInput = () => {
+        setTranscript('');
+        setInterim('');
+        setTyping(false);
+        setStage(mode);
+        if (mode === 'voice' && speechSupported) startListening(voiceLang);
     };
 
     // Offline fallback (used only if the AI parse can't be reached): split a run-on list on commas,
@@ -459,10 +624,10 @@ export default function ListDetail({
             .filter(Boolean)
             .map((name) => ({ name, quantity: '', department: 'other', note: '' }));
 
-    const runParse = async () => {
-        recRef.current?.stop();
-        setListening(false);
-        const text = transcript.trim();
+    // `said` lets the silence timer pass the text it heard (its closure's `transcript` is stale).
+    const runParse = async (said: string = transcript) => {
+        stopListening();
+        const text = said.trim();
         if (!text) return;
         setParsing(true);
         try {
@@ -477,7 +642,10 @@ export default function ListDetail({
                 credentials: 'same-origin',
                 body: JSON.stringify(mode === 'paste' ? { text } : { transcript: text }),
             });
-            const items: Parsed[] = res.ok ? (await res.json()).items : naiveParse(text);
+            // The server sends null for an empty quantity/note; Parsed (and the review's stepper) wants strings.
+            const items: Parsed[] = res.ok
+                ? ((await res.json()).items as Parsed[]).map((x) => ({ ...x, quantity: x.quantity ?? '', note: x.note ?? '' }))
+                : naiveParse(text);
             setParsed((prev) => [...prev, ...items]);
         } catch {
             setParsed((prev) => [...prev, ...naiveParse(text)]);
@@ -486,6 +654,8 @@ export default function ListDetail({
             setStage('review');
         }
     };
+    const runParseRef = useRef(runParse);
+    runParseRef.current = runParse;
 
     // `addingAll` guards against a double-tap posting the batch twice (the reported voice-dictation
     // duplication): a ref, not state, so a second synchronous tap sees the flag immediately, before
@@ -510,225 +680,213 @@ export default function ListDetail({
         );
     };
 
-    const headerActions = (
-        <>
-            <button
-                type="button"
-                onClick={() => setSharing(true)}
-                aria-label={t('shopping.share_list')}
-                className="border-border text-primary hover:bg-surface flex size-9 items-center justify-center rounded-lg border transition-colors"
-            >
-                <UserPlus className="size-4.5" />
-            </button>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <button
-                        type="button"
-                        aria-label={t('shopping.list_options')}
-                        className="border-border text-primary hover:bg-surface flex size-9 items-center justify-center rounded-lg border transition-colors"
-                    >
-                        <MoreHorizontal className="size-4.5" />
-                    </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem onSelect={() => setSharing(true)}>
-                        <UserPlus className="size-4" /> {t('shopping.share_list')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setTimeout(openEditList, 0)}>
-                        <Pencil className="size-4" /> {t('shopping.edit_list')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setAislesOpen(true)}>
-                        <LayoutList className="size-4" /> {t('shopping.edit_departments')}
-                    </DropdownMenuItem>
-                    <DropdownMenuSub>
-                        <DropdownMenuSubTrigger>
-                            <UnfoldVertical className="size-4" /> {t('shopping.sort_items')}
-                        </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent>
-                            <DropdownMenuItem onSelect={() => setSortAz(false)}>
-                                {!sortAz && <Check className="size-4" />} {t('shopping.by_aisle')}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => setSortAz(true)}>
-                                {sortAz && <Check className="size-4" />} {t('shopping.a_to_z')}
-                            </DropdownMenuItem>
-                        </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                    <DropdownMenuSeparator />
-                    {list.visibility === 'family' ? (
-                        <DropdownMenuItem onSelect={() => patchList({ visibility: 'private' })}>
-                            <Lock className="size-4" /> {t('shopping.make_private')}
-                        </DropdownMenuItem>
-                    ) : (
-                        <DropdownMenuItem onSelect={() => patchList({ visibility: 'family' })}>
-                            <Users className="size-4" /> {t('shopping.share_with_family')}
-                        </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onSelect={() => router.post(route('shopping.lists.duplicate', list.id))}>
-                        <Copy className="size-4" /> {t('shopping.duplicate_list')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => patchList({ archived: true })}>
-                        <Archive className="size-4" /> {t('shopping.archive_list')}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onSelect={() => {
-                            if (confirm(t('shopping.confirm_delete_list'))) router.delete(route('shopping.lists.destroy', list.id));
-                        }}
-                    >
-                        <Trash2 className="size-4" /> {t('shopping.delete_list')}
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        </>
-    );
-
     return (
-        <AppLayout breadcrumbs={breadcrumbs} actions={headerActions}>
+        <AppLayout breadcrumbs={breadcrumbs} hideMobileHeader hideTabBar>
             <Head title={list.name} />
-            <div className="mx-auto w-full max-w-2xl">
-                <header className="bg-background/95 sticky top-0 z-20 px-4 pt-3 pb-3 backdrop-blur-sm">
-                    {editingTitle ? (
-                        <input
-                            autoFocus
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            onBlur={saveTitle}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') saveTitle();
-                                if (e.key === 'Escape') {
-                                    setTitle(list.name);
-                                    setEditingTitle(false);
-                                }
-                            }}
-                            aria-label={t('shopping.list_name')}
-                            className="font-heading text-primary border-border focus:border-accent w-full rounded-lg border bg-transparent px-1 text-2xl outline-none"
-                        />
-                    ) : (
-                        <div className="flex items-center justify-between gap-3">
-                            <button type="button" onClick={() => setEditingTitle(true)} className="group flex min-w-0 items-center gap-2 text-left">
-                                <h1 className="font-heading text-primary truncate text-2xl">{list.name}</h1>
-                                {list.visibility === 'private' && <Lock className="text-muted-foreground size-4 shrink-0" />}
-                            </button>
-                            {/* Count sits inline with the title; no progress bar. */}
-                            <div className="text-muted-foreground shrink-0 text-sm tabular-nums">
-                                {t('shopping.done_count', { bought: boughtCount, total: liveItems.length })}
-                            </div>
-                        </div>
-                    )}
-                </header>
-
-                <div className="flex flex-col gap-4 p-4">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
+                {/* Top bar (S2): back to Shopping, then share and List settings. Sticky like the settings pages' back
+                    pill (no app top bar on phones), with a fade so rows slide under it softly. */}
+                <div className="bg-background sticky top-0 z-20 -mx-4 -mt-4 flex items-center gap-2 px-4 pt-4 pb-1">
+                    <Link
+                        href="/m/shopping"
+                        onClick={backClick}
+                        prefetch
+                        className="bg-surface text-primary inline-flex min-h-11 items-center gap-1.5 rounded-full py-2 pr-4 pl-3 text-base font-semibold"
+                    >
+                        <ChevronLeft className="size-5" /> {t('nav.shopping')}
+                    </Link>
                     <button
                         type="button"
-                        role="switch"
-                        aria-checked={hideCompleted}
-                        onClick={() => setHideCompleted((v) => !v)}
-                        className="text-muted-foreground flex items-center justify-between text-sm"
+                        onClick={() => setSharing(true)}
+                        aria-label={t('shopping.share_list')}
+                        className="bg-surface text-primary ml-auto flex size-11 items-center justify-center rounded-full"
                     >
-                        <span>{t('shopping.hide_completed')}</span>
-                        <span className={`relative h-6 w-10 rounded-full transition-colors ${hideCompleted ? 'bg-accent-strong' : 'bg-border'}`}>
-                            <span
-                                className={`bg-background absolute top-0.5 size-5 rounded-full shadow transition-all ${hideCompleted ? 'left-[1.125rem]' : 'left-0.5'}`}
-                            />
-                        </span>
+                        <UserPlus className="size-5" />
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                        aria-label={t('shopping.list_settings')}
+                        className="bg-surface text-primary flex size-11 items-center justify-center rounded-full"
+                    >
+                        <MoreHorizontal className="size-5" />
+                    </button>
+                    <div
+                        aria-hidden
+                        className="from-background pointer-events-none absolute inset-x-0 top-full h-6 bg-gradient-to-b to-transparent"
+                    />
+                </div>
 
-                    {storeGroups.map((sg) => (
-                        <div key={sg.store || '__none__'} className="flex flex-col gap-2">
-                            {/* Store header only when the list actually spans shops, so single-store lists stay clean.
-                                Tapping it opens that shop's page (the cross-list view for that shop). */}
-                            {multiStore &&
-                                (sg.store && shopIds[sg.store] ? (
-                                    <Link
-                                        href={`/m/shopping/shops/${shopIds[sg.store]}`}
-                                        className="text-primary border-border/60 hover:border-accent mt-1 flex items-center gap-1.5 border-b pb-1 text-sm font-semibold"
-                                    >
-                                        <Store className="size-4" /> {sg.store}
-                                        <ChevronRight className="ml-auto size-4 opacity-50" />
-                                    </Link>
-                                ) : (
-                                    <div className="text-primary border-border/60 mt-1 flex items-center gap-1.5 border-b pb-1 text-sm font-semibold">
-                                        <Store className="size-4" /> {sg.store || t('shopping.no_store')}
-                                    </div>
-                                ))}
-                            {sg.aisles.map((group) => {
-                                const AisleIcon = aisleIcon(group.aisle.icon);
-                                return (
-                                    <section key={group.aisle.slug} className="flex flex-col gap-2">
-                                        <h2 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-widest uppercase">
-                                            <AisleIcon className="size-3.5" /> {group.aisle.name}
-                                        </h2>
-                                        {group.items.map((item) => (
-                                            <div key={item.id} className="bg-surface-card group flex items-center gap-3 rounded-xl border p-3">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => toggle(item)}
-                                                    aria-label={isBought(item) ? t('shopping.mark_not_bought') : t('shopping.mark_bought')}
-                                                    className={`flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                                                        isBought(item)
-                                                            ? 'border-primary bg-accent-strong text-accent-strong-foreground'
-                                                            : 'border-border'
-                                                    }`}
-                                                >
-                                                    {isBought(item) && <Check className="size-4" />}
-                                                </button>
-                                                <button type="button" onClick={() => openEdit(item)} className="min-w-0 flex-1 text-left">
-                                                    <div
-                                                        className={`text-primary text-sm font-medium ${isBought(item) ? 'text-muted-foreground line-through' : ''}`}
-                                                    >
-                                                        {item.name}
-                                                    </div>
-                                                    {item.quantity && <div className="text-muted-foreground text-xs">{item.quantity}</div>}
-                                                    {item.altStores.length > 0 && (
-                                                        <div className="text-text-muted mt-0.5 text-[11px]">
-                                                            {t('shopping.also_at', { stores: item.altStores.join(', ') })}
-                                                        </div>
-                                                    )}
-                                                </button>
-                                                {item.assignedTo != null && <AssigneeBadge member={memberById.get(item.assignedTo)} />}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => remove(item)}
-                                                    aria-label={t('shopping.remove_item')}
-                                                    className="text-muted-foreground hover:text-destructive flex size-7 items-center justify-center rounded-lg opacity-0 transition-opacity group-hover:opacity-100"
-                                                >
-                                                    <Trash2 className="size-4" />
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </section>
-                                );
-                            })}
-                        </div>
-                    ))}
+                <div className="flex flex-col gap-2">
+                    <h1 className="font-display text-primary flex items-center gap-2 text-[34px] leading-[1.05] font-bold tracking-[-1.2px] text-balance">
+                        <span className="min-w-0">{list.name}</span>
+                        {list.visibility === 'private' && <Lock className="text-muted-foreground size-5 shrink-0" />}
+                    </h1>
+                    <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground font-mono text-sm tabular-nums">
+                            {t('shopping.n_of_m_bought', { bought: boughtCount, total: liveItems.length })}
+                        </span>
+                        <label className="text-primary flex items-center gap-2 text-sm">
+                            {t('shopping.hide_bought')}
+                            <SettingsSwitch on={hideBought} onToggle={() => setHideBought(!hideBought)} label={t('shopping.hide_bought')} />
+                        </label>
+                    </div>
+                </div>
 
-                    {liveItems.length === 0 && <p className="text-muted-foreground py-6 text-center text-sm">{t('shopping.no_items_yet')}</p>}
-
-                    <div className="sticky bottom-4 flex flex-col gap-2">
-                        <div className="flex gap-2">
-                            <Button type="button" variant="outline" onClick={openNew} className="flex-1">
-                                <Plus className="size-4" /> {t('shopping.add_item')}
-                            </Button>
-                            <Button type="button" variant="outline" size="icon" onClick={() => openVoice()} aria-label={t('shopping.add_by_voice')}>
-                                <Mic className="size-4" />
-                            </Button>
-                            <Button type="button" variant="outline" size="icon" onClick={openPaste} aria-label={t('shopping.paste_list')}>
-                                <ClipboardPaste className="size-4" />
-                            </Button>
-                        </div>
-                        {liveItems.some((i) => !isBought(i)) && (
-                            <Button
+                {shopCounts.length > 1 && (
+                    <div data-scroll-x className="-mx-4 flex gap-2 overflow-x-auto px-4">
+                        {[{ shop: '', count: 0 }, ...shopCounts].map((c) => (
+                            <button
+                                key={c.shop || '__all__'}
                                 type="button"
-                                onClick={() => {
-                                    setFocusStore(focusStores[0] ?? '');
-                                    setFocus(true);
-                                }}
-                                className="w-full shadow-[var(--shadow-fw-md)]"
+                                onClick={() => setShopFilter(c.shop)}
+                                aria-pressed={filterShop === c.shop}
+                                className={`min-h-10 shrink-0 rounded-full border px-4 text-base font-semibold whitespace-nowrap ${
+                                    filterShop === c.shop ? 'bg-primary text-primary-foreground border-primary' : 'bg-surface-card text-primary'
+                                }`}
                             >
-                                <ShoppingCart className="size-4" /> {t('shopping.start_shopping')}
-                            </Button>
+                                {c.shop ? `${c.shop} · ${c.count}` : t('shopping.all')}
+                            </button>
+                        ))}
+                    </div>
+                )}
+
+                {groups.map((group) => {
+                    const AisleIcon = group.aisle ? aisleIcon(group.aisle.icon) : null;
+                    return (
+                        <section key={group.aisle?.slug ?? '__all__'} className="flex flex-col gap-2">
+                            {group.aisle && AisleIcon && (
+                                <h2 className="text-muted-foreground flex items-center gap-2 px-1 font-mono text-xs font-semibold tracking-[0.12em] uppercase">
+                                    <AisleIcon className="size-4" /> {group.aisle.name}
+                                    <span className="ml-auto tabular-nums">{group.items.filter((i) => !isBought(i)).length}</span>
+                                </h2>
+                            )}
+                            <div className="bg-surface-card divide-border flex flex-col divide-y overflow-hidden rounded-[22px] border">
+                                {group.items.map((item) => {
+                                    const done = isBought(item);
+                                    const sub = subLine(item);
+                                    return (
+                                        <div key={item.id} className="group flex items-center gap-3 px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => toggle(item)}
+                                                aria-label={done ? t('shopping.mark_not_bought') : t('shopping.mark_bought')}
+                                                className={`flex size-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                                                    done ? 'border-primary bg-primary text-accent-strong' : 'border-primary/70'
+                                                }`}
+                                            >
+                                                {done && <Check className="size-4" strokeWidth={3} />}
+                                            </button>
+                                            <button type="button" onClick={() => openEdit(item)} className="min-w-0 flex-1 text-left">
+                                                <span
+                                                    className={`block truncate text-[17px] font-semibold ${done ? 'text-muted-foreground' : 'text-primary'}`}
+                                                >
+                                                    {item.name}
+                                                </span>
+                                                {sub && <span className="text-muted-foreground block truncate text-sm">{sub}</span>}
+                                            </button>
+                                            {item.assignedTo != null && <AssigneeBadge member={memberById.get(item.assignedTo)} />}
+                                            {/* Desktop hover shortcut; on touch, delete is in the item sheet. */}
+                                            <button
+                                                type="button"
+                                                onClick={() => remove(item)}
+                                                aria-label={t('shopping.remove_item')}
+                                                className="text-muted-foreground hover:text-destructive hidden size-7 items-center justify-center rounded-lg opacity-0 transition-opacity group-hover:opacity-100 md:flex"
+                                            >
+                                                <Trash2 className="size-4" />
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    );
+                })}
+
+                {hiddenCount > 0 && (
+                    <p className="text-muted-foreground flex items-center justify-center gap-1.5 py-2 text-sm">
+                        <EyeOff className="size-4" /> {t('shopping.n_hidden', { count: hiddenCount })} ·
+                        <button type="button" onClick={() => setHideBought(false)} className="text-primary font-semibold">
+                            {t('shopping.show')}
+                        </button>
+                    </p>
+                )}
+
+                {liveItems.length === 0 && <p className="text-muted-foreground py-6 text-center text-sm">{t('shopping.no_items_yet')}</p>}
+
+                <PendingAdds />
+
+                {/* Composer + Shop where the thumb is (S2): the page has no tab bar (Back is the way out), so it's fixed to the
+                    bottom on every width, over the content column (right of the sidebar on desktop, like the
+                    other bottom bars); the page's bottom padding keeps the last row clear. The undo toast sits on top. */}
+                <div className="fixed inset-x-0 bottom-0 z-30 md:left-(--sidebar-width)">
+                    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+                        {toast && !focus && (
+                            <div
+                                role="status"
+                                className="bg-primary text-primary-foreground flex items-center gap-3 rounded-2xl py-3 pr-3 pl-4 shadow-lg"
+                            >
+                                <span className="bg-accent-strong text-primary flex size-6 shrink-0 items-center justify-center rounded-full">
+                                    <Check className="size-4" strokeWidth={3} />
+                                </span>
+                                <span className="min-w-0 flex-1 truncate text-base font-semibold">
+                                    {t('shopping.in_the_cart', { name: toast.name })}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const it = toast;
+                                        setToast(null);
+                                        if (isBought(it)) toggle(it);
+                                    }}
+                                    className="text-accent-strong min-h-10 px-2 text-base font-bold"
+                                >
+                                    {t('shopping.undo')}
+                                </button>
+                            </div>
                         )}
+                        <div className="flex items-center gap-3">
+                            <div className="bg-surface-card flex min-w-0 flex-1 items-center gap-1 rounded-full border py-1.5 pr-1.5 pl-4 shadow-[var(--shadow-fw-md)]">
+                                <button
+                                    type="button"
+                                    onClick={openNew}
+                                    className="text-muted-foreground flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left text-base"
+                                >
+                                    <Plus className="text-primary size-5 shrink-0" />
+                                    <span className="truncate">{t('shopping.add_item_placeholder')}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={openPaste}
+                                    aria-label={t('shopping.paste_list')}
+                                    className="bg-surface text-primary flex size-10 shrink-0 items-center justify-center rounded-full"
+                                >
+                                    <ClipboardPaste className="size-5" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => openVoice()}
+                                    aria-label={t('shopping.add_by_voice')}
+                                    className="bg-primary text-accent-strong flex size-10 shrink-0 items-center justify-center rounded-full"
+                                >
+                                    <Mic className="size-5" />
+                                </button>
+                            </div>
+                            {liveItems.some((i) => !isBought(i)) && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        // Shop mode opens on the chip you're on, else the first shop with something to get.
+                                        setFocusStore(filterShop || focusStores[0] || '');
+                                        setFocus(true);
+                                    }}
+                                    aria-label={t('shopping.start_shopping')}
+                                    className="bg-accent-strong text-accent-strong-foreground border-primary flex size-14 shrink-0 items-center justify-center rounded-full border-2 shadow-[var(--shadow-fw-md)]"
+                                >
+                                    <ShoppingBasket className="size-6" />
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -850,8 +1008,65 @@ export default function ListDetail({
             {/* Voice dictation + AI review, portaled full-screen over everything. */}
             {voiceOpen &&
                 createPortal(
-                    <div className="bg-primary text-primary-foreground fixed inset-0 z-[60] flex flex-col">
-                        {stage !== 'review' ? (
+                    <div
+                        // The review is a sheet over the dimmed list (design S3); the other stages fill the screen.
+                        className={`fixed inset-0 z-[60] flex flex-col ${stage === 'review' ? 'bg-ink/60' : 'bg-primary text-primary-foreground'}`}
+                    >
+                        {micIntro ? (
+                            <VoiceMicIntro
+                                denied={micIntro === 'denied'}
+                                onAllow={() => {
+                                    markMicIntroSeen();
+                                    setMicIntro(null);
+                                    startListening(voiceLang); // still inside the tap, as iOS requires
+                                }}
+                                onType={() => {
+                                    setMicIntro(null);
+                                    setTyping(true);
+                                }}
+                                onClose={closeVoice}
+                            />
+                        ) : stage === 'voice' && speechSupported && !typing ? (
+                            <VoiceListening
+                                listName={list.name}
+                                finalText={transcript.slice(0, transcript.length - interim.length)}
+                                interim={interim}
+                                // Items heard so far, from the offline splitter on the settled text only (the AI sort
+                                // runs on Done). Capitalised like list items.
+                                chips={naiveParse(transcript.slice(0, transcript.length - interim.length)).map(
+                                    (p) => p.name.charAt(0).toLocaleUpperCase() + p.name.slice(1),
+                                )}
+                                listening={listening}
+                                parsing={parsing}
+                                lang={voiceLang}
+                                onLang={(code) => {
+                                    setVoiceLang(code);
+                                    setLang(code);
+                                    startListening(code);
+                                }}
+                                onClose={closeVoice}
+                                onStart={() => startListening(voiceLang)}
+                                // Nothing heard yet: Done still does something useful, it stops and opens typing.
+                                onDone={() => {
+                                    if (IOS) return void finishRecording(); // its words may still be on the way
+                                    if (transcript.trim()) return runParse();
+                                    stopListening();
+                                    setTyping(true);
+                                }}
+                                error={voiceError}
+                                level={IOS ? levelRef : undefined}
+                                onRedo={() => {
+                                    setTranscript('');
+                                    setInterim('');
+                                    startListening(voiceLang);
+                                }}
+                                onType={() => {
+                                    stopListening();
+                                    setInterim('');
+                                    setTyping(true);
+                                }}
+                            />
+                        ) : stage !== 'review' ? (
                             <>
                                 <div className="flex justify-end px-5 pt-[calc(1rem+env(safe-area-inset-top))]">
                                     <button
@@ -864,53 +1079,23 @@ export default function ListDetail({
                                     </button>
                                 </div>
                                 <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6 text-center">
-                                    {stage === 'voice' && speechSupported && (
-                                        <button
-                                            type="button"
-                                            onClick={toggleListening}
-                                            aria-label={listening ? t('shopping.stop_listening') : t('shopping.start_listening')}
-                                            className="bg-primary-foreground/15 relative flex size-28 items-center justify-center rounded-full"
-                                        >
-                                            {listening && <span className="bg-primary-foreground/20 absolute inset-0 animate-ping rounded-full" />}
-                                            <Mic className="size-11" />
-                                        </button>
-                                    )}
-                                    {listening && (
-                                        <div className="flex h-8 items-end gap-1">
-                                            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-                                                <span
-                                                    key={i}
-                                                    className="bg-primary-foreground/70 w-1 animate-pulse rounded-full"
-                                                    style={{ height: `${8 + ((i * 7) % 24)}px`, animationDelay: `${i * 90}ms` }}
-                                                />
-                                            ))}
-                                        </div>
-                                    )}
-                                    {stage === 'voice' && speechSupported ? (
-                                        transcript ? (
-                                            <p className="text-lg leading-relaxed">{transcript}</p>
-                                        ) : (
-                                            <p className="text-accent-strong-foreground/70 text-sm">{t('shopping.voice_prompt')}</p>
-                                        )
-                                    ) : (
-                                        <>
-                                            <p className="text-accent-strong-foreground/70 text-sm">
-                                                {t(stage === 'paste' ? 'shopping.paste_prompt' : 'shopping.type_prompt')}
-                                            </p>
-                                            <textarea
-                                                autoFocus
-                                                value={transcript}
-                                                onChange={(e) => setTranscript(e.target.value)}
-                                                placeholder={t(stage === 'paste' ? 'shopping.paste_placeholder' : 'shopping.voice_placeholder')}
-                                                className={`border-primary-foreground/20 placeholder:text-accent-strong-foreground/40 w-full rounded-xl border bg-transparent p-3 text-base outline-none ${stage === 'paste' ? 'min-h-56' : 'min-h-28'}`}
-                                            />
-                                        </>
-                                    )}
+                                    {/* Paste, Type (from the listening screen) and browsers without speech: a textarea. Listening
+                                        itself is VoiceListening above. */}
+                                    <p className="text-accent-strong-foreground/70 text-sm">
+                                        {t(stage === 'paste' ? 'shopping.paste_prompt' : 'shopping.type_prompt')}
+                                    </p>
+                                    <textarea
+                                        autoFocus
+                                        value={transcript}
+                                        onChange={(e) => setTranscript(e.target.value)}
+                                        placeholder={t(stage === 'paste' ? 'shopping.paste_placeholder' : 'shopping.voice_placeholder')}
+                                        className={`border-primary-foreground/20 placeholder:text-accent-strong-foreground/40 w-full rounded-xl border bg-transparent p-3 text-base outline-none ${stage === 'paste' ? 'min-h-56' : 'min-h-28'}`}
+                                    />
                                 </div>
                                 <div className="px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
                                     <button
                                         type="button"
-                                        onClick={runParse}
+                                        onClick={() => runParse()}
                                         disabled={!transcript.trim() || parsing}
                                         className="bg-primary-foreground text-primary flex w-full items-center justify-center gap-2 rounded-xl py-3.5 font-medium disabled:opacity-50"
                                     >
@@ -920,125 +1105,41 @@ export default function ListDetail({
                                 </div>
                             </>
                         ) : (
-                            <>
-                                <div className="flex items-center justify-between px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setParsed([]);
-                                            setTranscript('');
-                                            setStage(mode);
-                                        }}
-                                        className="text-accent-strong-foreground/80 flex items-center gap-1 text-sm"
-                                    >
-                                        <ChevronLeft className="size-4" /> {t('shopping.redo')}
-                                    </button>
-                                    {aiEnabled && (
-                                        <span className="bg-primary-foreground/15 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium">
-                                            <Sparkles className="size-3.5" /> {t('shopping.organized_by_ai')}
-                                        </span>
-                                    )}
-                                </div>
-                                <div className="flex-1 space-y-4 overflow-y-auto px-5 pb-[calc(9rem+env(safe-area-inset-bottom))]">
-                                    <div>
-                                        <h2 className="font-heading text-2xl">
-                                            {t(mode === 'paste' ? 'shopping.pasted_heading' : 'shopping.heard_heading')}
-                                        </h2>
-                                        {transcript && mode === 'voice' && (
-                                            <p className="text-accent-strong-foreground/70 mt-2 text-sm italic">"{transcript}"</p>
-                                        )}
-                                        <p className="text-accent-strong-foreground/70 mt-2 text-sm">
-                                            {t(parsed.length === 1 ? 'shopping.items_sorted_one' : 'shopping.items_sorted_other', {
-                                                n: parsed.length,
-                                            })}
-                                        </p>
-                                    </div>
-                                    {aislesFor(list.store)
-                                        .map((a) => ({
-                                            aisle: a,
-                                            entries: parsed.map((it, idx) => ({ it, idx })).filter((e) => e.it.department === a.slug),
-                                        }))
-                                        .filter((g) => g.entries.length > 0)
-                                        .map((group) => {
-                                            const AisleIcon = aisleIcon(group.aisle.icon);
-                                            return (
-                                                <section key={group.aisle.slug} className="space-y-2">
-                                                    <h3 className="text-accent-strong-foreground/60 flex items-center gap-1.5 text-xs font-semibold tracking-widest uppercase">
-                                                        <AisleIcon className="size-3.5" /> {group.aisle.name}
-                                                    </h3>
-                                                    {group.entries.map(({ it, idx }) => (
-                                                        <div
-                                                            key={idx}
-                                                            className="border-primary-foreground/15 flex items-center gap-3 rounded-xl border p-3"
-                                                        >
-                                                            <div className="min-w-0 flex-1">
-                                                                {it.on_list && (
-                                                                    <span className="border-primary-foreground/25 mb-1 inline-block rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase opacity-80">
-                                                                        {t('shopping.on_list_tag')}
-                                                                    </span>
-                                                                )}
-                                                                <input
-                                                                    value={it.name}
-                                                                    onChange={(e) =>
-                                                                        setParsed((p) =>
-                                                                            p.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)),
-                                                                        )
-                                                                    }
-                                                                    className="w-full bg-transparent font-medium outline-none"
-                                                                />
-                                                                <input
-                                                                    value={[it.quantity, it.note].filter(Boolean).join(' · ')}
-                                                                    onChange={(e) =>
-                                                                        setParsed((p) =>
-                                                                            p.map((x, i) =>
-                                                                                i === idx ? { ...x, quantity: e.target.value, note: '' } : x,
-                                                                            ),
-                                                                        )
-                                                                    }
-                                                                    placeholder={t('shopping.quantity')}
-                                                                    className="text-accent-strong-foreground/60 w-full bg-transparent text-sm outline-none"
-                                                                />
-                                                            </div>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setParsed((p) => p.filter((_, i) => i !== idx))}
-                                                                aria-label={t('shopping.remove')}
-                                                                className="hover:bg-primary-foreground/10 flex size-8 shrink-0 items-center justify-center rounded-lg"
-                                                            >
-                                                                <X className="size-4" />
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </section>
-                                            );
-                                        })}
-                                    {parsed.length === 0 && (
-                                        <p className="text-accent-strong-foreground/70 py-8 text-center text-sm">{t('shopping.nothing_left')}</p>
-                                    )}
-                                </div>
-                                <div className="bg-accent-strong absolute inset-x-0 bottom-0 space-y-2 px-5 pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setTranscript('');
-                                            setStage(mode);
-                                        }}
-                                        className="border-primary-foreground/25 flex w-full items-center justify-center gap-2 rounded-xl border py-3 text-sm font-medium"
-                                    >
-                                        {mode === 'paste' ? <ClipboardPaste className="size-4" /> : <Mic className="size-4" />}{' '}
-                                        {t(mode === 'paste' ? 'shopping.add_more_by_paste' : 'shopping.add_more_by_voice')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={addAll}
-                                        disabled={parsed.length === 0 || addingAllState}
-                                        className="bg-primary-foreground text-primary flex w-full items-center justify-center gap-2 rounded-xl py-3.5 font-medium disabled:opacity-50"
-                                    >
-                                        <Check className="size-5" />{' '}
-                                        {t(parsed.length === 1 ? 'shopping.add_n_items_one' : 'shopping.add_n_items_other', { n: parsed.length })}
-                                    </button>
-                                </div>
-                            </>
+                            <VoiceReview
+                                heading={t(mode === 'paste' ? 'shopping.pasted_heading' : 'shopping.heard_heading')}
+                                transcript={mode === 'voice' && transcript ? transcript : null}
+                                groups={aislesFor(list.store)
+                                    .map((a) => ({
+                                        slug: a.slug,
+                                        name: a.name,
+                                        entries: parsed.map((it, idx) => ({ it, idx })).filter((e) => e.it.department === a.slug),
+                                    }))
+                                    .filter((g) => g.entries.length > 0)}
+                                count={parsed.length}
+                                paste={mode === 'paste'}
+                                adding={addingAllState}
+                                existing={(it) => {
+                                    const cur = reviewDup(it);
+                                    return cur ? { quantity: cur.quantity || null, bump: bumpQuantity(cur.quantity) } : null;
+                                }}
+                                onName={(idx, name) => setParsed((p) => p.map((x, i) => (i === idx ? { ...x, name } : x)))}
+                                onQuantity={(idx, quantity) => setParsed((p) => p.map((x, i) => (i === idx ? { ...x, quantity } : x)))}
+                                onRemove={(idx) => setParsed((p) => p.filter((_, i) => i !== idx))}
+                                onBump={(idx) => {
+                                    // One-tap fix (design S3): +1 on the row already on the list, and this one isn't added.
+                                    const cur = reviewDup(parsed[idx]);
+                                    const next = cur ? bumpQuantity(cur.quantity) : null;
+                                    if (cur && next !== null) saveItem(cur.id, { quantity: next }, { quantity: next });
+                                    setParsed((p) => p.filter((_, i) => i !== idx));
+                                }}
+                                onClose={closeVoice}
+                                onAddMore={backToInput}
+                                onRedo={() => {
+                                    setParsed([]);
+                                    backToInput();
+                                }}
+                                onAdd={addAll}
+                            />
                         )}
                     </div>,
                     document.body,
@@ -1046,131 +1147,15 @@ export default function ListDetail({
 
             {share && <ShareSheet open={sharing} onOpenChange={setSharing} share={share} eventName={list.name} />}
 
-            <AisleEditor open={aislesOpen} onOpenChange={setAislesOpen} listId={list.id} stores={storeOptions} initialStore={list.store ?? ''} />
-
-            {/* Edit list: name, shop, colour/icon, visibility. Mirrors the new-list drawer plus a shop. */}
-            <ResponsiveModal
-                open={editingList}
-                onOpenChange={setEditingList}
-                title={t('shopping.edit_list')}
-                footer={
-                    <Button className="w-full" disabled={!listForm.name.trim()} onClick={saveList}>
-                        <Check className="size-4" /> {t('shopping.save')}
-                    </Button>
-                }
-            >
-                <div className="flex flex-col gap-5">
-                    <div className="flex items-center gap-3">
-                        <span className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${listColor(listForm.color)}`}>
-                            {(() => {
-                                const Icon = listIcon(listForm.icon);
-                                return <Icon className="size-6" />;
-                            })()}
-                        </span>
-                        <Input
-                            value={listForm.name}
-                            onChange={(e) => setListForm((f) => ({ ...f, name: e.target.value }))}
-                            placeholder={t('shopping.list_name')}
-                            className="text-base"
-                        />
-                    </div>
-
-                    {/* Shop: single pick. Items without their own shop inherit this one. */}
-                    <div className="grid gap-2">
-                        <div className="flex items-center justify-between">
-                            <Label className="text-muted-foreground text-xs font-semibold tracking-widest uppercase">{t('shopping.list_shop')}</Label>
-                            {listForm.store && (
-                                <button
-                                    type="button"
-                                    onClick={() => setListForm((f) => ({ ...f, store: '' }))}
-                                    className="text-muted-foreground hover:text-primary text-xs"
-                                >
-                                    {t('shopping.clear')}
-                                </button>
-                            )}
-                        </div>
-                        <Picker
-                            searchable
-                            placeholder={t('shopping.pick_shop')}
-                            options={[...new Set([...shops, ...storeOptions, ...extraStores, listForm.store].filter(Boolean))].map((s) => ({
-                                value: s,
-                                label: s,
-                                icon: Store,
-                            }))}
-                            selected={listForm.store ? [listForm.store] : []}
-                            onChange={(next) => setListForm((f) => ({ ...f, store: next[0] ?? '' }))}
-                            onCreate={(name) => {
-                                setExtraStores((prev) => [...new Set([...prev, name])]);
-                                setListForm((f) => ({ ...f, store: name }));
-                            }}
-                        />
-                        <p className="text-muted-foreground text-xs">{t('shopping.list_shop_hint')}</p>
-                    </div>
-
-                    <div className="grid gap-2">
-                        <Label className="text-muted-foreground text-xs font-semibold tracking-widest uppercase">{t('shopping.color_icon')}</Label>
-                        <div className="flex flex-wrap gap-2">
-                            {Object.keys(LIST_COLORS).map((c) => (
-                                <button
-                                    key={c}
-                                    type="button"
-                                    onClick={() => setListForm((f) => ({ ...f, color: c }))}
-                                    aria-label={t('shopping.color_aria', { c })}
-                                    className={`flex size-9 items-center justify-center rounded-full ${listColor(c)} ${listForm.color === c ? 'ring-primary ring-2 ring-offset-2' : ''}`}
-                                >
-                                    {listForm.color === c && <Check className="size-4" />}
-                                </button>
-                            ))}
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-2">
-                            {Object.keys(LIST_ICONS).map((ic) => {
-                                const Icon = listIcon(ic);
-                                return (
-                                    <button
-                                        key={ic}
-                                        type="button"
-                                        onClick={() => setListForm((f) => ({ ...f, icon: ic }))}
-                                        aria-label={t('shopping.icon_aria', { ic })}
-                                        className={`flex size-9 items-center justify-center rounded-lg border transition-colors ${
-                                            listForm.icon === ic
-                                                ? 'border-primary bg-accent-subtle text-primary'
-                                                : 'border-border text-muted-foreground'
-                                        }`}
-                                    >
-                                        <Icon className="size-4.5" />
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    <div className="grid gap-2">
-                        <Label className="text-muted-foreground text-xs font-semibold tracking-widest uppercase">{t('shopping.who_can_view')}</Label>
-                        <div className="flex flex-col gap-2">
-                            {VISIBILITY.map((v) => {
-                                const active = listForm.visibility === v.key;
-                                return (
-                                    <button
-                                        key={v.key}
-                                        type="button"
-                                        onClick={() => setListForm((f) => ({ ...f, visibility: v.key }))}
-                                        className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
-                                            active ? 'border-primary bg-accent-subtle' : 'border-border'
-                                        }`}
-                                    >
-                                        <v.icon className="text-primary size-5 shrink-0" />
-                                        <div className="min-w-0 flex-1">
-                                            <div className="text-primary text-sm font-medium">{t(v.titleKey)}</div>
-                                            <div className="text-muted-foreground text-xs">{t(v.subKey)}</div>
-                                        </div>
-                                        {active && <Check className="text-primary size-4 shrink-0" />}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </div>
-            </ResponsiveModal>
+            <ListSettingsSheet
+                open={settingsOpen}
+                onOpenChange={setSettingsOpen}
+                list={list}
+                defaults={defaults}
+                shops={shops.map((name) => ({ name, logo: shopLogos[name] ?? null }))}
+                boughtCount={boughtCount}
+                patch={(data) => patchList(data as Partial<List>)}
+            />
 
             {/* Add / edit item. Editing auto-saves; only new items need a commit button. */}
             <ResponsiveModal
@@ -1343,11 +1328,7 @@ export default function ListDetail({
                                 const id = editingId;
                                 removed.set(id, true);
                                 setEditingId(null);
-                                router.delete(route('shopping.items.destroy', id), {
-                                    preserveScroll: true,
-                                    preserveState: true,
-                                    onError: () => removed.clear(id),
-                                });
+                                void save('delete', route('shopping.items.destroy', id)).then(() => removed.clear(id));
                             }}
                             className="text-destructive flex items-center justify-center gap-2 py-1 text-sm font-medium"
                         >

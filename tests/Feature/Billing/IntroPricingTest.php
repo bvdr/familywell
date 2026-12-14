@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Http;
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\get;
 
+require_once __DIR__.'/helpers.php';
+
 // The launch offer: the first familywell.pricing.intro_spots families to subscribe pay the intro prices,
 // then checkout switches to the standard ones. stripeOn() / paidFamily() come from PaywallTest.php.
 
@@ -84,9 +86,9 @@ it('hides the pricing endpoint when billing is off', function () {
     get('/pricing.json')->assertNotFound();
 });
 
-it('shows today\'s price on the billing page', function () {
+it('shows today\'s price on the plan page', function () {
     standardPricesOn(5);
     [$admin] = paidFamily();
 
-    actingAs($admin)->get('/settings/billing')->assertInertia(fn ($page) => $page->where('pricing.monthly', 5)->where('pricing.spotsLeft', 5));
+    actingAs($admin)->get('/onboarding/plan')->assertInertia(fn ($page) => $page->where('pricing.monthly', 5)->where('pricing.spotsLeft', 5));
 });

@@ -1,5 +1,13 @@
 # FamilyWell
 
+<!-- Homer, the mascot: rendered from the character sheet (familywell-site: mascot/homer, tools/readme-greeting.mjs). Dark variant has light outlines for GitHub's dark theme. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/homer-hello-dark.webp">
+    <img src="docs/images/homer-hello-light.webp" width="200" alt="Homer, the FamilyWell mascot, sways, jumps, then lifts his roof like a hat to say hello">
+  </picture>
+</p>
+
 **The family organizer for the people you live with.** Shared shopping lists, to-dos, a family calendar, spending, projects, recipes, the car and more, in one installable app. A small, stable core with self-contained **modules** you switch on per family, so each household only sees what it uses.
 
 Self-host it for your own family, or use the hosted version at **[familywell.co](https://familywell.co)** (there's a one-click live demo).
@@ -91,17 +99,15 @@ Open http://localhost:8000, register an account (the first user creates a family
 
 ## Self-hosting
 
-The whole app is a single image with a `docker compose` stack (app + Reverb + Postgres + Redis):
+The whole app is a single image with a `docker compose` stack (app + Postgres + Redis, optional Reverb for realtime). Only Docker is needed on the server. In an empty folder:
 
 ```bash
-cp .env.example .env
-php artisan key:generate            # or generate an APP_KEY and paste it into .env
-docker compose up -d
-docker compose exec app php artisan migrate --force
-docker compose exec app php artisan modules:migrate
+curl -fsSL https://raw.githubusercontent.com/bvdr/familywell/main/docker-compose.yml -o docker-compose.yml && docker compose up -d
 ```
 
-A prebuilt image is published at `ghcr.io/bvdr/familywell`. See **[docs/self-hosting.md](docs/self-hosting.md)** for the full guide, including storage and Reverb configuration.
+Then open **http://localhost:8000** and sign up. The container generates its own encryption key and sets up the database on first start. Until mail is configured, read your sign-in code with `docker compose logs app | grep "FamilyWell code"`.
+
+Upgrade with `docker compose pull && docker compose up -d`. The image is `ghcr.io/bvdr/familywell:stable` (x86-64; on ARM, clone and run `docker compose up -d --build`). See **[docs/self-hosting.md](docs/self-hosting.md)** for the full guide: going public, backups, mail, storage and Reverb.
 
 ### Public demo account (optional)
 

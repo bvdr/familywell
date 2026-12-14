@@ -3,7 +3,9 @@
 namespace Tests\Feature\Settings;
 
 use App\Models\User;
+use App\Notifications\LoginCode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class ProfileUpdateTest extends TestCase
@@ -25,22 +27,12 @@ class ProfileUpdateTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this
-            ->actingAs($user)
-            ->patch('/settings/profile', [
-                'name' => 'Test User',
-                'email' => 'test@example.com',
-            ]);
-
-        $response
+        $this->actingAs($user)
+            ->patch('/settings/profile', ['name' => 'Test User', 'email' => $user->email])
             ->assertSessionHasNoErrors()
             ->assertRedirect('/settings/profile');
 
-        $user->refresh();
-
-        $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
-        $this->assertNull($user->email_verified_at);
+        $this->assertSame('Test User', $user->refresh()->name);
     }
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged()
@@ -61,17 +53,37 @@ class ProfileUpdateTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account()
+    public function test_delete_account_page_is_displayed()
     {
+        $this->actingAs(User::factory()->create())
+            ->get('/settings/delete-account')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('settings/delete-account'));
+    }
+
+    /** The code the last LoginCode notification carried. */
+    private function sentCode(): string
+    {
+        $code = null;
+        Notification::assertSentOnDemand(LoginCode::class, function (LoginCode $n) use (&$code) {
+            $code = $n->code;
+
+            return true;
+        });
+
+        return $code;
+    }
+
+    public function test_user_can_delete_their_account_with_the_emailed_code()
+    {
+        Notification::fake();
         $user = User::factory()->create();
 
-        $response = $this
-            ->actingAs($user)
-            ->delete('/settings/profile', [
-                'password' => 'password',
-            ]);
+        $this->actingAs($user)->from('/settings/delete-account')->post('/settings/delete-account/code')
+            ->assertRedirect('/settings/delete-account');
+        Notification::assertSentOnDemand(LoginCode::class, fn ($n, $c, $to) => $to->routes['mail'] === $user->email);
 
-        $response
+        $this->actingAs($user)->delete('/settings/profile', ['code' => $this->sentCode()])
             ->assertSessionHasNoErrors()
             ->assertRedirect('/');
 
@@ -79,20 +91,25 @@ class ProfileUpdateTest extends TestCase
         $this->assertNull($user->fresh());
     }
 
-    public function test_correct_password_must_be_provided_to_delete_account()
+    public function test_a_wrong_code_does_not_delete_the_account()
+    {
+        Notification::fake();
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/settings/delete-account/code');
+        $wrong = $this->sentCode() === '000000' ? '111111' : '000000';
+
+        $this->actingAs($user)->from('/settings/delete-account')->delete('/settings/profile', ['code' => $wrong])
+            ->assertSessionHasErrors('code')
+            ->assertRedirect('/settings/delete-account');
+
+        $this->assertNotNull($user->fresh());
+    }
+
+    public function test_typing_the_email_no_longer_deletes_the_account()
     {
         $user = User::factory()->create();
 
-        $response = $this
-            ->actingAs($user)
-            ->from('/settings/profile')
-            ->delete('/settings/profile', [
-                'password' => 'wrong-password',
-            ]);
-
-        $response
-            ->assertSessionHasErrors('password')
-            ->assertRedirect('/settings/profile');
+        $this->actingAs($user)->delete('/settings/profile', ['email' => $user->email])->assertSessionHasErrors('code');
 
         $this->assertNotNull($user->fresh());
     }

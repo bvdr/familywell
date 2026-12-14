@@ -39,7 +39,7 @@ function todayBirthday(int $creator, string $name, ?int $year, int $month, int $
 
 it('pushes a localised birthday wish to every member, once per day', function () {
     [, $admin, $ro] = todayFamily();
-    Carbon::setTestNow('2026-09-19');
+    Carbon::setTestNow('2026-09-19 09:00'); // the push waits for 08:00 on the family's clock (UTC here)
     todayBirthday($admin->id, 'Veronica', 2004, 9, 19);
     todayBirthday($admin->id, 'Buni', null, 10, 22); // not today
     Notification::fake();
@@ -55,14 +55,14 @@ it('pushes a localised birthday wish to every member, once per day', function ()
     Notification::assertSentTimes(PushAlert::class, 2);
 
     // Next year it fires again.
-    Carbon::setTestNow('2027-09-19');
+    Carbon::setTestNow('2027-09-19 09:00'); // the push waits for 08:00 on the family's clock (UTC here)
     test()->artisan('birthdays:notify')->assertExitCode(0);
     Notification::assertSentTimes(PushAlert::class, 4);
 });
 
 it('celebrates a Feb 29 birthday on Mar 1 in a non-leap year and skips disabled families', function () {
     [$family, $admin] = todayFamily();
-    Carbon::setTestNow('2027-03-01');
+    Carbon::setTestNow('2027-03-01 09:00'); // the push waits for 08:00 on the family's clock (UTC here)
     todayBirthday($admin->id, 'Leap', null, 2, 29);
     Notification::fake();
 
@@ -70,35 +70,79 @@ it('celebrates a Feb 29 birthday on Mar 1 in a non-leap year and skips disabled 
     Notification::assertSentTo($admin, PushAlert::class, fn (PushAlert $n) => $n->title === "🎂 It's Leap's birthday today");
 
     app(ModuleRegistry::class)->disable('birthdays', $family->id);
-    Carbon::setTestNow('2028-02-29');
+    Carbon::setTestNow('2028-02-29 09:00'); // the push waits for 08:00 on the family's clock (UTC here)
     test()->artisan('birthdays:notify')->assertExitCode(0);
     Notification::assertSentTimes(PushAlert::class, 2); // still just the two members from Mar 1
 });
 
-it('shows a dashboard card for whoever celebrates today', function () {
+it('shows a dashboard card for the next 14 days, today first', function () {
     [, $admin] = todayFamily();
     Carbon::setTestNow('2026-09-19');
     todayBirthday($admin->id, 'Veronica', 2004, 9, 19);
-    todayBirthday($admin->id, 'Buni', null, 10, 22);
+    todayBirthday($admin->id, 'Mateo', 2017, 9, 23); // in 4 days
+    todayBirthday($admin->id, 'Buni', null, 10, 22); // 33 days out: not on the card
 
     actingAs($admin)->get('/dashboard')->assertOk()
         ->assertInertia(fn ($page) => $page->component('dashboard')
             ->where('widgets.birthdays.0.name', 'Veronica')
             ->where('widgets.birthdays.0.turning', 22)
-            ->count('widgets.birthdays', 1));
+            ->where('widgets.birthdays.0.inDays', 0)
+            ->where('widgets.birthdays.1.name', 'Mateo')
+            ->where('widgets.birthdays.1.inDays', 4)
+            ->where('widgets.birthdays.1.date', '2026-09-23')
+            ->count('widgets.birthdays', 2));
 
-    Carbon::setTestNow('2026-09-20');
+    Carbon::setTestNow('2026-09-24');
     actingAs($admin)->get('/dashboard')->assertOk()
         ->assertInertia(fn ($page) => $page->missing('widgets.birthdays'));
 });
 
 it('does not push a birthday that is in the trash, or one of a trashed contact', function () {
     [, $admin] = todayFamily();
-    Carbon::setTestNow('2026-09-19');
+    Carbon::setTestNow('2026-09-19 09:00'); // the push waits for 08:00 on the family's clock (UTC here)
     todayBirthday($admin->id, 'Veronica', 2004, 9, 19)->delete();
     todayBirthday($admin->id, 'Buni', null, 9, 19)->person->delete();
     Notification::fake();
 
     test()->artisan('birthdays:notify')->assertExitCode(0);
     Notification::assertNothingSent();
+});
+
+it('sends the advance reminder on the family default day at the send hour, once, with per-person overrides', function () {
+    [, $admin, $ro] = todayFamily();
+    Notification::fake();
+    todayBirthday($admin->id, 'Lucia', 2014, 10, 28);             // family default: 3 days → Oct 25
+    todayBirthday($admin->id, 'Dana', null, 10, 28)->update(['remind_days' => 7]); // own: 1 week → Oct 21
+    todayBirthday($admin->id, 'Teo', null, 10, 24)->update(['remind_days' => 0]); // on the day: the wish only
+
+    Carbon::setTestNow('2026-10-21 08:30'); // before the 9:00 send hour
+    test()->artisan('birthdays:notify')->assertExitCode(0);
+    Notification::assertNothingSent();
+
+    Carbon::setTestNow('2026-10-21 09:00');
+    test()->artisan('birthdays:notify')->assertExitCode(0);
+    Notification::assertSentTo($admin, PushAlert::class, fn (PushAlert $n) => $n->title === "🎂 Dana's birthday is in a week" && $n->body === "That's Wednesday, Oct 28.");
+    Notification::assertSentTo($ro, PushAlert::class, fn (PushAlert $n) => $n->title === '🎂 Ziua lui Dana e peste o săptămână');
+    Notification::assertSentTimes(PushAlert::class, 2);
+    test()->artisan('birthdays:notify')->assertExitCode(0); // same day again: reminded_on ledger
+    Notification::assertSentTimes(PushAlert::class, 2);
+
+    Carbon::setTestNow('2026-10-25 10:00');
+    test()->artisan('birthdays:notify')->assertExitCode(0);
+    Notification::assertSentTo($admin, PushAlert::class, fn (PushAlert $n) => $n->title === '🎂 Lucia turns 12 in 3 days');
+    Notification::assertSentTimes(PushAlert::class, 4); // Teo (on the day) got no advance reminder on Oct 24 - 0
+});
+
+it('follows a changed family default and send hour', function () {
+    [, $admin] = todayFamily();
+    Notification::fake();
+    todayBirthday($admin->id, 'Lucia', null, 10, 28);
+    actingAs($admin)->patch('/m/birthdays/settings', ['remind_days' => 14, 'send_hour' => 18])->assertSessionHasNoErrors();
+
+    Carbon::setTestNow('2026-10-14 17:00');
+    test()->artisan('birthdays:notify')->assertExitCode(0);
+    Notification::assertNothingSent();
+    Carbon::setTestNow('2026-10-14 18:05');
+    test()->artisan('birthdays:notify')->assertExitCode(0);
+    Notification::assertSentTo($admin, PushAlert::class, fn (PushAlert $n) => $n->title === "🎂 Lucia's birthday is in 2 weeks");
 });

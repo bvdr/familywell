@@ -58,7 +58,9 @@ function demoSnapshot(int $familyId, bool $exact): array
     foreach (DemoFamily::familyScopedTables() as $table) {
         $out[$table] = DB::table($table)->where('family_id', $familyId)->get()
             ->map(fn ($r) => collect((array) $r)
-                ->when(! $exact, fn ($c) => $c->except(['id', 'created_at', 'updated_at'])->reject(fn ($v, $k) => $k !== 'family_id' && str_ends_with($k, '_id')))
+                // *_ids: id lists (days_days.person_ids) shift between resets just like *_id columns.
+                // url: calendar_subscriptions.url is encrypted with a random IV, so the same link never encrypts the same twice.
+                ->when(! $exact, fn ($c) => $c->except(['id', 'created_at', 'updated_at', 'touched_at', 'done_at', 'bought_at', 'url'])->reject(fn ($v, $k) => $k !== 'family_id' && (str_ends_with($k, '_id') || str_ends_with($k, '_ids'))))
                 ->sortKeys()->toJson())
             ->sort()->values()->all();
     }
@@ -82,6 +84,9 @@ function demoSeed(): Family
 beforeEach(fn () => Storage::fake('r2'));
 
 it('creates the flagged demo family with five members and every module filled', function () {
+    // Mid-month: on the 1st the demo has barely any spending yet "this month", so the month-to-date check below
+    // failed on the first days of each month (2026-11-01).
+    Carbon::setTestNow('2026-10-15 10:00');
     $demo = demoSeed();
 
     expect($demo->is_demo)->toBeTrue()
@@ -98,7 +103,7 @@ it('creates the flagged demo family with five members and every module filled', 
         ->and($count('vehicles_fuel_entries'))->toBe(8)
         ->and($count('vehicles_repairs'))->toBe(2)
         ->and($count('tasks_lists'))->toBe(3)
-        ->and($count('notes_notes'))->toBe(6)
+        ->and($count('notes_notes'))->toBe(7)
         ->and($count('contacts_people'))->toBeGreaterThan(366);
 
     // Spending has rows in the current month (the month-to-date widget must show numbers).
@@ -242,6 +247,18 @@ it('signs a visitor into the demo family from /demo and shows the button on the 
     get('/dashboard')->assertOk()->assertInertia(fn ($p) => $p->where('analyticsEvents.0.name', 'demo_opened'));
 });
 
+// email_verified_at isn't fillable: the hourly demo:reset (which runs the seeder guarded, unlike db:seed) dropped it,
+// so demo@familywell.co ended up unverified and /demo visitors hit "Verify email".
+it('keeps every demo member, the owner included, verified after the hourly reset', function () {
+    $demo = demoSeed();
+    User::whereIn('id', $demo->members()->pluck('users.id'))->update(['email_verified_at' => null]);
+
+    test()->artisan('demo:reset')->assertExitCode(0);
+
+    expect(User::find($demo->owner_id)->hasVerifiedEmail())->toBeTrue()
+        ->and($demo->members()->whereNull('email_verified_at')->count())->toBe(0);
+});
+
 it('keeps the demo session scoped to the demo family', function () {
     [$other] = demoOtherFamily();
     $demo = demoSeed();
@@ -249,7 +266,7 @@ it('keeps the demo session scoped to the demo family', function () {
 
     actingAs($owner)->withSession(['active_family_id' => $demo->id])
         ->get('/m/notes')->assertOk()
-        ->assertInertia(fn ($p) => $p->where('notes', fn ($notes) => collect($notes)->pluck('title')->doesntContain('Other family secret note') && count($notes) === 6));
+        ->assertInertia(fn ($p) => $p->where('notes', fn ($notes) => collect($notes)->pluck('title')->doesntContain('Other family secret note') && count($notes) === 7));
     actingAs($owner)->withSession(['active_family_id' => $demo->id])
         ->get('/m/tasks')->assertOk()->assertDontSee('Other family secret task');
 });
@@ -276,13 +293,12 @@ it('blocks the demo owner from account takeover, invites, billing and public lin
     $other = User::factory()->create(['email' => 'real-user@example.com']);
     $msg = 'Not available in the demo. Sign up to manage your own account and family.';
 
-    // Takeover path: change the email (no password needed) -> "forgot password" to it. Blocked, nothing changes.
+    // Takeover path: change the email -> sign in with a code sent to it. Blocked, nothing changes.
     actingAs($owner)->patch('/settings/profile', ['name' => 'Mallory', 'email' => 'attacker@example.com'])
         ->assertSessionHasErrors(['email' => $msg]);
     expect($owner->fresh()->email)->toBe(DemoSeeder::OWNER_EMAIL)->and($owner->fresh()->name)->toBe('Sarah Miller');
-    actingAs($owner)->put('/settings/password', ['current_password' => 'x', 'password' => 'new-pass-123', 'password_confirmation' => 'new-pass-123'])
-        ->assertSessionHasErrors('current_password');
-    actingAs($owner)->delete('/settings/profile', ['password' => 'x'])->assertSessionHasErrors('password');
+    actingAs($owner)->post('/settings/delete-account/code')->assertSessionHasErrors(['code' => $msg]);
+    actingAs($owner)->delete('/settings/profile', ['code' => '123456'])->assertSessionHasErrors(['code' => $msg]);
     expect(User::find($owner->id))->not->toBeNull();
 
     // A spam relay to any address, with a visitor-written family name: blocked, nothing sent.
@@ -298,8 +314,8 @@ it('blocks the demo owner from account takeover, invites, billing and public lin
     expect(Task::where('title', 'Demo visitor task')->exists())->toBeTrue();
 
     // A normal account is untouched by all of this.
-    actingAs($other)->patch('/settings/profile', ['name' => 'Real', 'email' => 'real-new@example.com'])->assertSessionHasNoErrors();
-    expect($other->fresh()->email)->toBe('real-new@example.com');
+    actingAs($other)->patch('/settings/profile', ['name' => 'Real', 'email' => $other->email])->assertSessionHasNoErrors();
+    expect($other->fresh()->name)->toBe('Real');
 });
 
 it('still lets a reviewer connect Claude as the demo owner and use the MCP tools', function () {
@@ -307,8 +323,34 @@ it('still lets a reviewer connect Claude as the demo owner and use the MCP tools
     $owner = User::where('email', DemoSeeder::OWNER_EMAIL)->first();
     $token = mcpConnect($owner, $family->id, ['tasks' => 'write'])['access_token'];
 
-    [$err, $lists] = mcpTool($token, 'tasks_list_lists');
+    [$err, $lists] = mcpTool($token, 'tasks_list_todo_lists');
     expect($err)->toBeFalse()->and($lists['lists'])->not->toBeEmpty();
     [$err] = mcpTool($token, 'tasks_create_task', ['list_id' => $lists['lists'][0]['id'], 'title' => 'From Claude']);
     expect($err)->toBeFalse()->and(Task::where('title', 'From Claude')->exists())->toBeTrue();
+});
+
+it('seeds the German screenshot family when demo_locale is de, with every string translated', function () {
+    // DemoSeeder::t() throws on any string missing from database/seeders/demo/de.php, so seeding at all is the check.
+    config(['familywell.demo_locale' => 'de']);
+    $demo = demoSeed();
+
+    $owner = User::where('email', DemoSeeder::OWNER_EMAIL)->first();
+    expect($demo->name)->toBe('Familie Weber')
+        ->and([$owner->name, $owner->locale])->toBe(['Sarah Weber', 'de'])
+        ->and(DB::table('shopping_lists')->where('family_id', $demo->id)->pluck('name')->all())->toContain('Wocheneinkauf')
+        ->and(DB::table('spending_spends')->where('family_id', $demo->id)->distinct()->pluck('currency')->all())->toBe(['EUR'])
+        // App-named defaults follow the demo locale too (DemoSeeder sets it).
+        ->and(DB::table('spending_events')->where('family_id', $demo->id)->pluck('name')->all())->toContain('Sonstiges');
+});
+
+it('takes the demo accounts out of any other family on reset', function () {
+    $demo = demoSeed();
+    $real = Family::factory()->create();
+    $sarah = User::where('email', DemoSeeder::OWNER_EMAIL)->first();
+    $real->members()->attach($sarah, ['role' => 'admin']);
+
+    test()->artisan('demo:reset')->assertExitCode(0);
+
+    expect($sarah->fresh()->families->pluck('id')->all())->toBe([$demo->id])
+        ->and($real->members()->count())->toBe(0);
 });

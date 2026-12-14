@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Settings;
 use App\Events\ProjectsChanged;
 use App\Events\SpendingChanged;
 use App\Http\Controllers\Controller;
+use App\Models\Family;
 use App\Support\Media\StoredImage;
 use App\Support\Modules\ModuleRegistry;
 use App\Support\Realtime;
@@ -24,7 +25,8 @@ use Modules\Spending\SpendReceipt;
 // modules, so it can be browsed and deleted in one place. Enumerated live from each source (project
 // covers, spend receipts) rather than a central table — there are only a couple of image types today,
 // and this reuses each module's existing auth-gated serve route. Only shows media the user may view,
-// and deleting clears the owner's reference so nothing is left pointing at a missing file.
+// and deleting clears the owner's reference so nothing is left pointing at a missing file. The kind label
+// ("Project cover", "Receipt") is translated on the page from `type`, so no English text is sent from here.
 class MediaLibraryController extends Controller
 {
     public function __construct(private ShareAccess $access) {}
@@ -45,7 +47,6 @@ class MediaLibraryController extends Controller
                     'type' => 'cover',
                     'id' => $p->id,
                     'name' => $p->name,
-                    'kind' => 'Project cover',
                     'thumbUrl' => StoredImage::url('projects.cover.show', $p, $p->cover_path, thumb: true),
                     'fullUrl' => StoredImage::url('projects.cover.show', $p, $p->cover_path),
                 ];
@@ -66,15 +67,15 @@ class MediaLibraryController extends Controller
                 $items[] = [
                     'type' => 'receipt',
                     'id' => $r->id,
-                    'name' => $names[$r->spend->spend_event_id] ?? 'Receipt',
-                    'kind' => 'Receipt',
+                    'name' => $names[$r->spend->spend_event_id], // always set: receipts are filtered to $eventIds above
                     'thumbUrl' => StoredImage::url('spending.receipts.show', $r->id, $r->path, thumb: true),
                     'fullUrl' => StoredImage::url('spending.receipts.show', $r->id, $r->path),
                 ];
             }
         }
 
-        return Inertia::render('settings/media', ['items' => $items]);
+        // `family`: the back pill reads the family's name (it goes back to the Family settings hub).
+        return Inertia::render('settings/media', ['items' => $items, 'family' => Family::findOrFail($familyId)->only(['name'])]);
     }
 
     public function destroy(Request $request, string $type, int $id): RedirectResponse

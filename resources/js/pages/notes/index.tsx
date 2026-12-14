@@ -12,6 +12,7 @@ import { useOptimistic } from '@/hooks/use-optimistic';
 import AppLayout from '@/layouts/app-layout';
 import { appLocale, useT, type TFn } from '@/lib/i18n';
 import { noteColor, snippet } from '@/lib/notes';
+import { save } from '@/lib/save';
 import { type BreadcrumbItem } from '@/types';
 
 type Folder = { id: number; name: string; color: string; count: number };
@@ -83,19 +84,14 @@ export default function NotesIndex({ notes, folders }: { notes: Note[]; folders:
     const deleteFolder = (folder: Folder) => {
         removedFolder.set(folder.id, true);
         setActiveFolder(ALL);
-        router.delete(route('notes.folders.destroy', folder.id), {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => removedFolder.clear(folder.id),
-            onError: () => removedFolder.clear(folder.id),
-        });
+        void save('delete', route('notes.folders.destroy', folder.id)).then(() => removedFolder.clear(folder.id));
     };
 
     // The nav's "+" (and the desktop header "+") create a note in the active folder, if one is
     // selected. This runs on a user click, when Inertia's router is ready. Cross-page quick-add
     // instead POSTs straight to notes.store from the nav (see MobileTabBar), landing in the editor.
     const createNote = () => router.post(route('notes.store'), activeFolder === ALL ? {} : { folder_id: Number(activeFolder) });
-    useAddAction(createNote);
+    useAddAction(createNote, { label: 'create.notes', icon: StickyNote });
 
     const visible = useMemo(() => {
         const q = query.trim().toLowerCase();

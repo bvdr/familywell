@@ -11,8 +11,9 @@ import { ResponsiveModal } from '@/components/ui/responsive-modal';
 import AppLayout from '@/layouts/app-layout';
 import { compressImage, makeThumbnail } from '@/lib/compress-image';
 import { useLocale, useT } from '@/lib/i18n';
+import { backClick } from '@/lib/nav-origin';
 import { formatQty, scaleIngredient } from '@/lib/recipe-scale.js';
-import { type Recipe } from '@/lib/recipes';
+import { unitLabel, type Recipe } from '@/lib/recipes';
 import { type BreadcrumbItem } from '@/types';
 
 type Props = {
@@ -87,7 +88,7 @@ export default function RecipePage({ recipe, canEdit, canDelete, shoppingLists, 
             <Head title={recipe.title} />
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4">
                 <div className="flex items-center justify-between gap-2">
-                    <Link href="/m/recipes" className="text-muted-foreground hover:text-primary" aria-label={t('recipes.back')}>
+                    <Link onClick={backClick} href="/m/recipes" className="text-muted-foreground hover:text-primary" aria-label={t('recipes.back')}>
                         <ArrowLeft className="size-5" />
                     </Link>
                     <div className="flex items-center gap-1.5">
@@ -174,7 +175,7 @@ function ShoppingModal({
             .filter((l) => picked.has(l.i))
             .map(({ ing, s }) => ({
                 name: ing.name,
-                quantity: `${formatQty(s.qty, s.unit, 'en-US').replace(/,/g, '')} ${s.unit ?? ''}`.trim(),
+                quantity: `${formatQty(s.qty, s.unit, 'en-US').replace(/,/g, '')} ${unitLabel(t, s.unit)}`.trim(),
                 note: recipe.title,
             }));
         if (!items.length) return;
@@ -244,7 +245,7 @@ function ShoppingModal({
                                     className="size-4 accent-[var(--accent-strong)]"
                                 />
                                 <span className="text-primary w-20 shrink-0 font-medium tabular-nums">
-                                    {formatQty(s.qty, s.unit, locale)} {s.unit ?? ''}
+                                    {formatQty(s.qty, s.unit, locale)} {unitLabel(t, s.unit)}
                                 </span>
                                 <span className="min-w-0 flex-1 truncate">{ing.name}</span>
                             </label>

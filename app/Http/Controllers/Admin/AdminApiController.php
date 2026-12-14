@@ -55,8 +55,16 @@ class AdminApiController extends Controller
 
     public function users(Request $request): JsonResponse
     {
-        $rows = self::search($this->userQuery(), self::q($request), ['users.name', 'users.email'])
-            ->orderByDesc('users.created_at')->orderByDesc('users.id')
+        $query = $this->userQuery();
+        $rows = self::sorted(self::search($query, self::q($request), ['users.name', 'users.email']), $request, [
+            'name' => 'lower(users.name)', 'email' => 'lower(users.email)', 'country' => 'users.country',
+            // The grammar writes the JSON lookup for the driver (->> on Postgres, json_extract on SQLite).
+            'source' => $query->getQuery()->getGrammar()->wrap('users.first_touch->source'),
+            'familyCount' => 'families_count', 'subscription' => 'plan_rank', 'createdAt' => 'users.created_at',
+            // ponytail: last_seen_at only, not the old web-session fallback lastActive() adds; that fallback
+            // only matters for users unseen since last_seen_at shipped, who sort last anyway.
+            'lastActive' => 'users.last_seen_at',
+        ], 'users')
             ->offset((self::page($request) - 1) * self::PAGE)->limit(self::PAGE + 1)->get();
 
         return self::paged($rows, fn (User $u) => self::userItem($u));
@@ -83,8 +91,13 @@ class AdminApiController extends Controller
 
     public function families(Request $request): JsonResponse
     {
-        $rows = self::search($this->familyQuery(), self::q($request), ['families.name'])
-            ->orderByDesc('families.created_at')->orderByDesc('families.id')
+        $rows = self::sorted(self::search($this->familyQuery(), self::q($request), ['families.name', 'owners.name', 'owners.email']), $request, [
+            'name' => 'lower(families.name)', 'ownerName' => 'lower(owners.name)', 'memberCount' => 'members_count',
+            // Same order as the badge reads: lifetime, paid, past due, trial, none.
+            'subscription' => "case when families.access_override = '".Family::LIFETIME."' then 4 when families.subscription_status = 'active' then 3 when families.subscription_status = 'past_due' then 2 when families.subscription_status = 'trialing' then 1 else 0 end",
+            'engagement' => '(select count(*) from family_module_activity where family_module_activity.family_id = families.id)',
+            'createdAt' => 'families.created_at', 'lastActive' => 'last_active',
+        ], 'families')
             ->offset((self::page($request) - 1) * self::PAGE)->limit(self::PAGE + 1)->get();
         // Every family's module activity for this page in ONE query (the progress bar), not one per row.
         $activity = DB::table('family_module_activity')->whereIn('family_id', $rows->pluck('id'))->get()->groupBy('family_id');
@@ -161,7 +174,7 @@ class AdminApiController extends Controller
         // Last activity = users.last_seen_at (web + MCP, see TrackLastSeen), falling back to the newest web
         // session for activity from before that column existed. One correlated subquery per row.
         return User::query()
-            ->select('users.id', 'users.name', 'users.email', 'users.email_verified_at', 'users.created_at', 'users.last_seen_at', 'users.last_seen_via', 'users.country')
+            ->select('users.id', 'users.name', 'users.email', 'users.email_verified_at', 'users.created_at', 'users.last_seen_at', 'users.last_seen_via', 'users.country', 'users.first_touch')
             ->selectSub(DB::table('sessions')->selectRaw('max(last_activity)')->whereColumn('sessions.user_id', 'users.id'), 'last_active')
             // The best plan across their families, as a rank (PLAN_RANK), so the list can colour subscribers. One
             // correlated subquery per row, like last_active.
@@ -176,6 +189,10 @@ class AdminApiController extends Controller
         return Family::query()
             ->leftJoin('users as owners', 'owners.id', '=', 'families.owner_id')
             ->select('families.id', 'families.name', 'families.created_at', 'families.is_demo', 'families.subscription_status', 'families.stripe_customer_id', 'families.access_override', 'families.engaged_at', 'owners.name as owner_name')
+            // The family was last active when its most recently seen member was (users.last_seen_at, web + MCP).
+            // One correlated subquery per row, like the users list's last_active.
+            ->selectSub(DB::table('family_user')->join('users', 'users.id', '=', 'family_user.user_id')
+                ->whereColumn('family_user.family_id', 'families.id')->selectRaw('max(users.last_seen_at)'), 'last_active')
             ->withCount('members');
     }
 
@@ -191,6 +208,9 @@ class AdminApiController extends Controller
             ...self::lastActive($u),
             'familyCount' => (int) $u->families_count,
             'country' => $u->country, // ISO alpha-2 from Cloudflare, null until their first web visit since it was added
+            // Just the first touch's source for the list's Source column (the detail has the whole first touch).
+            // Null for users from before attribution existed (2026-10-10) or self-hosted installs.
+            'source' => $u->first_touch['source'] ?? null,
             'subscriptionStatus' => self::PLAN_RANK[(int) $u->plan_rank] ?? null,
             'lifetime' => (int) $u->plan_rank === 4,
         ];
@@ -213,7 +233,7 @@ class AdminApiController extends Controller
     {
         return [
             'id' => $f->id, 'name' => $f->name, 'ownerName' => $f->owner_name, 'memberCount' => (int) $f->members_count,
-            'createdAt' => self::iso($f->created_at), 'isDemo' => (bool) $f->is_demo,
+            'createdAt' => self::iso($f->created_at), 'lastActiveAt' => self::iso($f->last_active), 'isDemo' => (bool) $f->is_demo,
             // The Stripe customer id isn't a secret (it only works with our Stripe key); the admin links to it.
             'subscriptionStatus' => $f->subscription_status, 'stripeCustomerId' => $f->stripe_customer_id,
             'lifetime' => $f->access_override === Family::LIFETIME, // comped access (admin toggle below)
@@ -229,13 +249,32 @@ class AdminApiController extends Controller
         if ($q === '') {
             return $query;
         }
-        $like = '%'.addcslashes(mb_strtolower($q), '\\%_').'%';
+        // '!' escapes, not a backslash: PDO's pgsql placeholder scanner reads the backslash in escape '\' as escaping
+        // the quote, loses track of the string and then miscounts the ? placeholders, so the users search
+        // (which has a ? earlier, in plan_rank) failed on Postgres. SQLite tests never saw it.
+        $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($q)).'%';
 
         return $query->where(function (Builder $w) use ($columns, $like) {
             foreach ($columns as $column) {
-                $w->orWhereRaw("lower({$column}) like ? escape '\\'", [$like]);
+                $w->orWhereRaw("lower({$column}) like ? escape '!'", [$like]);
             }
         });
+    }
+
+    // The admin tables sort on the server (a page holds 50 rows, so sorting in the browser only sorted
+    // that page). ?sort is the table's column id, looked up in $sorts (column id => SQL), so it can never
+    // inject SQL; unknown or missing = newest first. NULLs go last both ways so blanks never top the list.
+    // id breaks ties so paging stays stable.
+    private static function sorted(Builder $query, Request $request, array $sorts, string $table): Builder
+    {
+        $sort = $request->query('sort');
+        if (is_string($sort) && isset($sorts[$sort])) {
+            $query->orderByRaw($sorts[$sort].' '.($request->query('dir') === 'asc' ? 'asc' : 'desc').' nulls last');
+        } else {
+            $query->orderByDesc("{$table}.created_at");
+        }
+
+        return $query->orderByDesc("{$table}.id");
     }
 
     private static function q(Request $request): string

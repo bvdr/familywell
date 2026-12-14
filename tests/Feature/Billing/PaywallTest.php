@@ -1,43 +1,11 @@
 <?php
 
-use App\Models\Family;
-use App\Models\User;
 use Illuminate\Support\Facades\Http;
 
 use function Pest\Laravel\actingAs;
-use function Pest\Laravel\call;
 use function Pest\Laravel\get;
 
-function paidFamily(string $role = 'admin', ?string $status = null): array
-{
-    $user = User::factory()->create();
-    $family = Family::factory()->create(['owner_id' => $user->id]);
-    $family->members()->attach($user, ['role' => $role]);
-    $family->forceFill(['subscription_status' => $status])->save();
-    pastFreePeriod($family); // the paywall states below are about a family whose free period is over
-
-    return [$user, $family];
-}
-
-function stripeOn(): void
-{
-    config([
-        'services.stripe.key' => 'pk_test_x',
-        'services.stripe.secret' => 'sk_test_x',
-        'services.stripe.webhook_secret' => 'whsec_test',
-        'services.stripe.price_monthly' => 'price_m',
-        'services.stripe.price_yearly' => 'price_y',
-    ]);
-}
-
-function signedWebhook(array $event)
-{
-    $payload = json_encode($event);
-    $t = time();
-    $sig = hash_hmac('sha256', "{$t}.{$payload}", 'whsec_test');
-
-    return call('POST', '/stripe/webhook', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => "t={$t},v1={$sig}"], $payload);
-}
+require_once __DIR__.'/helpers.php';
 
 it('never locks or shows billing when Stripe is not configured (self-hosted)', function () {
     [$user] = paidFamily();
@@ -47,13 +15,13 @@ it('never locks or shows billing when Stripe is not configured (self-hosted)', f
     get('/settings/billing')->assertNotFound();
 });
 
-it('sends an unpaid family to billing and lets a paid or demo family in', function () {
+it('sends an unpaid family to the plan selection and lets a paid or demo family in', function () {
     stripeOn();
     [$user, $family] = paidFamily();
     actingAs($user);
 
-    get('/dashboard')->assertRedirect('/settings/billing');
-    get('/settings/billing')->assertOk();
+    get('/dashboard')->assertRedirect(route('onboarding.plan'));
+    get('/settings/billing')->assertRedirect(route('onboarding.plan')); // Billing is the paywall while unpaid
     get('/settings/profile')->assertOk();
 
     $family->forceFill(['subscription_status' => 'active'])->save();
@@ -180,4 +148,20 @@ it('opens checkout with no Stripe trial: the free period before the paywall is t
 
     actingAs($admin)->post('/settings/billing/checkout', ['plan' => 'monthly']);
     Http::assertSent(fn ($r) => ! isset($r['subscription_data']['trial_period_days']));
+});
+
+it('ignores an abandoned attempt expiring when another subscription of the family is paid', function () {
+    // Family 151, 2026-11-04: first Plan & pay attempt left incomplete, second paid; 23h later the first
+    // expired and its webhook locked the paying family out.
+    stripeOn();
+    umamiOn();
+    [, $family] = paidFamily();
+    $sub = fn (string $id, string $status) => ['id' => $id, 'customer' => 'cus_1', 'status' => $status,
+        'metadata' => ['family_id' => (string) $family->id], 'items' => ['data' => [['price' => ['id' => 'price_y']]]]];
+    Http::fake(['api.stripe.com/v1/subscriptions*' => Http::response(['data' => [$sub('sub_paid', 'active'), $sub('sub_old', 'incomplete_expired')]])]);
+
+    signedWebhook(['type' => 'customer.subscription.updated', 'data' => ['object' => $sub('sub_paid', 'active')]]);
+    signedWebhook(['type' => 'customer.subscription.updated', 'data' => ['object' => $sub('sub_old', 'incomplete_expired')]]);
+
+    expect($family->fresh()->subscription_status)->toBe('active');
 });

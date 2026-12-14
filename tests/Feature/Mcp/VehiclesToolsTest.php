@@ -2,6 +2,7 @@
 
 use App\Support\Modules\ModuleRegistry;
 use App\Support\Tenancy\CurrentFamily;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Modules\Spending\Spend;
@@ -18,12 +19,15 @@ use Modules\Vehicles\VehicleMileageLog;
 
 function carsToken(array $access = ['vehicles' => 'write'], array $modules = ['vehicles', 'tasks', 'spending']): array
 {
+    // A fixed day: "13 months ago" is 30 or 31 days past due depending on the month, which flips the oil change
+    // between due and overdue (failed on 2026-11-01).
+    Carbon::setTestNow('2026-06-15 10:00');
     [$family, $users] = mcpFamily($modules);
     CurrentFamily::set($family->id);
     $car = Vehicle::create(['make' => 'Dacia', 'model' => 'Duster', 'year' => 2019, 'current_mileage' => 150000, 'license_plate' => 'B 123 ABC']);
     $oil = $car->maintenanceSchedules()->create([
         'name' => 'Oil & filter', 'type' => 'oil_change', 'interval_km' => 15000, 'interval_months' => 12,
-        'last_performed_mileage' => 134000, 'last_performed_at' => now()->subMonths(13)->toDateString(),
+        'last_performed_mileage' => 134000, 'last_performed_at' => now()->subYear()->subDays(10)->toDateString(), // 10 days past its date: due, not overdue (> 30)
     ]);
     $car->documents()->create(['type' => 'insurance', 'title' => 'RCA', 'expires_on' => now()->addDays(10)->toDateString()]);
     $token = mcpConnect($users[0], $family->id, $access)['access_token'];
@@ -43,7 +47,7 @@ it('lists cars and shows one car with what is due and expiring', function () {
         ->and($got['documents'][0])->toMatchArray(['title' => 'RCA', 'expiring_soon' => true]);
 
     // Read-only token: no write tools.
-    expect(mcpToolNames($token))->toContain('vehicles_history')->not->toContain('vehicles_log_fuel');
+    expect(mcpToolNames($token))->toContain('vehicles_get_history')->not->toContain('vehicles_log_fuel');
 });
 
 it('logs mileage forward only unless it is a correction', function () {
@@ -81,7 +85,7 @@ it('completes a maintenance schedule, resetting when it is next due', function (
         ->and($car->fresh()->current_mileage)->toBe(150300)
         ->and(Spend::count())->toBe(1); // a service cost always lands in Spending, as in the app
 
-    [, $hist] = mcpTool($token, 'vehicles_history', ['vehicle_id' => $car->id, 'type' => 'maintenance']);
+    [, $hist] = mcpTool($token, 'vehicles_get_history', ['vehicle_id' => $car->id, 'type' => 'maintenance']);
     expect($hist['history'][0]['title'])->toBe('Oil & filter');
 });
 
@@ -241,7 +245,7 @@ it('sends the family currency with car costs so the widget can format them', fun
     SpendSetting::current($family->id)->update(['default_currency' => 'RON']);
 
     [, $got] = mcpTool($token, 'vehicles_get', ['vehicle_id' => $car->id]);
-    [, $hist] = mcpTool($token, 'vehicles_history', ['vehicle_id' => $car->id]);
+    [, $hist] = mcpTool($token, 'vehicles_get_history', ['vehicle_id' => $car->id]);
 
     expect($got['currency'])->toBe('RON')->and($hist['currency'])->toBe('RON')->and($hist['display_unit'])->toBe('km');
 });

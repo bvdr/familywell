@@ -7,7 +7,9 @@ const PAGES: [string, string][] = [
     ['family-members', '/family/members'],
     ['family-modules', '/family/modules'],
     ['notifications', '/notifications'],
+    ['search', '/search?q=banana'],
     ['birthdays', '/m/birthdays'],
+    ['days', '/m/days'],
     ['calendar', '/m/calendar'],
     ['contacts', '/m/contacts'],
     ['inventory', '/m/inventory'],
@@ -24,6 +26,7 @@ const PAGES: [string, string][] = [
     ['shopping', '/m/shopping'],
     ['shopping-shops', '/m/shopping/shops'],
     ['shopping-settings', '/m/shopping/settings'],
+    ['shopping-your-shops', '/m/shopping/settings/shops'],
     ['spending', '/m/spending'],
     ['spending-settings', '/m/spending/settings'],
     ['tasks', '/m/tasks'],
@@ -33,8 +36,19 @@ const PAGES: [string, string][] = [
     ['vehicles-settings', '/m/vehicles/settings'],
     ['expense-import', '/m/expense-import'],
     ['expense-import-settings', '/m/expense-import/settings'],
+    ['settings', '/settings'],
+    ['settings-whats-new', '/settings/whats-new'],
     ['settings-profile', '/settings/profile'],
-    ['settings-password', '/settings/password'],
+    ['settings-sign-in', '/settings/sign-in'],
+    ['onboarding-about', '/onboarding/about'],
+    // Onboarding steps as the demo owner: ?preview=1 renders a step for someone already onboarded (GET only).
+    ['onboarding-welcome', '/onboarding?preview=1'],
+    ['onboarding-family', '/onboarding/create?preview=1'],
+    ['onboarding-invite', '/onboarding/invite?preview=1'],
+    ['onboarding-modules', '/onboarding/modules?preview=1'],
+    ['onboarding-install', '/onboarding/install?preview=1'],
+    ['onboarding-notifications', '/onboarding/notifications?preview=1'],
+    ['onboarding-ready', '/onboarding/ready?preview=1'],
     ['settings-appearance', '/settings/appearance'],
     ['settings-language', '/settings/language'],
     ['settings-notifications', '/settings/notifications'],
@@ -42,16 +56,24 @@ const PAGES: [string, string][] = [
     ['settings-media', '/settings/media'],
     ['settings-billing', '/settings/billing'],
     ['settings-recently-deleted', '/settings/recently-deleted'],
+    // Settings redesign (design boards 11 + 12): the family hub and the pages it and Me opened.
+    ['settings-family', '/settings/family'],
+    ['settings-family-look', '/settings/family/look'],
+    ['settings-family-region', '/settings/family/region'],
+    ['settings-home', '/settings/home'],
+    ['settings-delete-account', '/settings/delete-account'],
 ];
 
 // Detail pages: opened from their index via the first matching link, so they follow the seeded data's ids.
 // An optional 4th item is a sub-page path appended to that link (e.g. a car's /timeline).
 const DETAILS: [string, string, RegExp, string?][] = [
     ['calendar-event', '/m/calendar', /\/m\/calendar\/events\/\d+$/],
+    ['calendar-external-event', '/m/calendar', /\/m\/calendar\/external\/\d+$/],
     ['note', '/m/notes', /\/m\/notes\/\d+$/],
     ['project', '/m/projects', /\/m\/projects\/\d+$/],
     ['recipe', '/m/recipes', /\/m\/recipes\/\d+$/],
     ['shopping-list', '/m/shopping', /\/m\/shopping\/lists\/\d+$/],
+    ['shopping-shop-aisles', '/m/shopping/settings/shops', /\/m\/shopping\/shops\/\d+\/aisles$/],
     ['spending-list', '/m/spending', /\/m\/spending\/events\/\d+$/],
     ['task-list', '/m/tasks', /\/m\/tasks\/lists\/\d+$/],
     ['vehicle', '/m/vehicles', /\/m\/vehicles\/\d+$/],
@@ -90,7 +112,6 @@ test.describe('signed out', () => {
     for (const [name, path] of [
         ['login', '/login'],
         ['register', '/register'],
-        ['forgot-password', '/forgot-password'],
     ] as const) {
         test(name, async ({ page }, info) => {
             await page.goto(path);
@@ -108,7 +129,12 @@ test.describe('phone navigation', () => {
         page.locator(selector).evaluateAll((els) => els.map((e) => [e.textContent?.trim(), Math.round(e.getBoundingClientRect().height)] as const));
 
     test('nav-drawer', async ({ page }, info) => {
-        await page.goto('/dashboard');
+        // A page opened straight (no history) gets the family top bar on phones, and a page reached from inside the app
+        // gets a back button (lib/nav-origin); a page with its own header actions (a project) keeps the sidebar toggle.
+        await page.goto('/m/projects');
+        await page.waitForLoadState('networkidle');
+        const project = await page.locator('a[href*="/m/projects/"]').first().getAttribute('href');
+        await page.goto(project!);
         await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
         const drawer = page.locator('[data-mobile="true"]');
         await expect(drawer).toBeVisible();
@@ -132,7 +158,7 @@ test.describe('phone navigation', () => {
         await page.locator('nav').getByRole('button', { name: 'More' }).click();
         await expect(page.getByRole('dialog')).toBeVisible();
         await expectCleanLayout(page, () => shoot(page, 'nav-more', info.project.name));
-        for (const [label, h] of await minHeights(page, '[role="dialog"] .grid > div')) {
+        for (const [label, h] of await minHeights(page, '[role="dialog"] .grid > a')) {
             expect(h, `More card "${label}"`).toBeGreaterThanOrEqual(48);
         }
         for (const [label, h] of await minHeights(page, 'nav a, nav button')) {
@@ -141,11 +167,11 @@ test.describe('phone navigation', () => {
     });
 });
 
-// Settings > Modules: one link per enabled module that has a settings page (resources/js/layouts/settings/layout.tsx).
+// Family settings > Module settings: one link per enabled module that has a settings page (pages/settings/family.tsx).
 // Every link must open a real page, so a module that moves or drops its settings URL fails here.
 test('settings-modules', async ({ page }) => {
-    await page.goto('/settings/profile');
-    const group = page.getByRole('group', { name: 'Modules' });
+    await page.goto('/settings/family');
+    const group = page.getByRole('group', { name: 'Module settings' });
     await expect(group).toBeVisible();
     const hrefs = await group.getByRole('link').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute('href')!));
     expect(hrefs.length).toBeGreaterThan(0);

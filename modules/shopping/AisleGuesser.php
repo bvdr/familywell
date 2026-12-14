@@ -27,7 +27,8 @@ class AisleGuesser
 
     public static function queue(ShoppingItem $item): void
     {
-        if (! self::configured() || $item->department !== 'other') {
+        // "Sort by aisle with AI" off in Shopping settings: leave it in Other.
+        if (! self::configured() || $item->department !== 'other' || ! ShoppingSetting::current($item->family_id)->ai_sort) {
             return;
         }
         self::$pending[$item->id] = $item;
@@ -74,7 +75,7 @@ class AisleGuesser
                 ];
             }
 
-            $answers = TypeSafe::ask($state, $questions);
+            $answers = TypeSafe::ask($state, $questions, 'aisle_guess');
             foreach ($group as $item) {
                 $choice = $answers['item_'.$item->id]['choice'] ?? 'other';
                 if ($choice === 'other' || ! isset($criteria[$choice])) {

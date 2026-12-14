@@ -1,9 +1,10 @@
-import { Head, router } from '@inertiajs/react';
-import { Archive, Check, Copy, Lock, MoreHorizontal, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Archive, Check, ChevronLeft, Copy, ListChecks, Lock, MoreHorizontal, Pencil, Trash2, UserPlus, Users } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { ShareSheet, type ShareState } from '@/components/share-sheet';
-import { TaskTree, type TaskMember, type TaskNode } from '@/components/tasks/task-tree';
+import { TaskRows } from '@/components/tasks/task-rows';
+import { type TaskMember, type TaskNode } from '@/components/tasks/task-tree';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -13,22 +14,36 @@ import { useOptimistic } from '@/hooks/use-optimistic';
 import AppLayout from '@/layouts/app-layout';
 import { useAddAction } from '@/lib/add-action';
 import { useT } from '@/lib/i18n';
+import { backClick } from '@/lib/nav-origin';
+import { save } from '@/lib/save';
 import { LIST_COLORS, LIST_ICONS, listColor, listIcon } from '@/lib/tasks';
 import { type BreadcrumbItem } from '@/types';
 
 type List = { id: number; name: string; color: string; icon: string; archived: boolean; visibility: string };
 
-export default function ListDetail({ list, share, members, tasks }: { list: List; share: ShareState; members: TaskMember[]; tasks: TaskNode[] }) {
+type Props = {
+    list: List;
+    share: ShareState;
+    members: TaskMember[];
+    tasks: TaskNode[];
+    lastDone: { title: string; by: string | null } | null;
+    family: TaskMember[];
+};
+
+export default function ListDetail({ list, share, members, tasks, lastDone, family }: Props) {
     const t = useT();
     const [sharing, setSharing] = useState(false);
     const [editing, setEditing] = useState(false);
 
     // The nav's "+" focuses the add-a-task input on this page.
     const addInputRef = useRef<HTMLInputElement>(null);
-    useAddAction(() => {
-        addInputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        addInputRef.current?.focus();
-    });
+    useAddAction(
+        () => {
+            addInputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            addInputRef.current?.focus();
+        },
+        { label: 'add.page_todo', icon: ListChecks },
+    );
 
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t('nav.tasks'), href: '/m/tasks' },
@@ -36,21 +51,15 @@ export default function ListDetail({ list, share, members, tasks }: { list: List
     ];
 
     const Icon = listIcon(list.icon);
-    const done = tasks.reduce((n, t) => n + (t.done ? 1 : 0) + t.subtasks.filter((s) => s.done).length, 0);
-    const total = tasks.reduce((n, t) => n + 1 + t.subtasks.length, 0);
+    const total = tasks.length;
 
-    const patchList = (data: Record<string, string | number | boolean | null>) =>
-        router.patch(route('tasks.lists.update', list.id), data, { preserveScroll: true });
+    const patchList = (data: Record<string, string | number | boolean | null>) => void save('patch', route('tasks.lists.update', list.id), data);
     // Optimistic visibility: the lock icon + menu item flip on tap, snapping back only if the PATCH fails.
     const visibilityOpt = useOptimistic<string>();
     const visibility = visibilityOpt.get(list.id, list.visibility);
     const setVisibility = (v: string) => {
         visibilityOpt.set(list.id, v);
-        router.patch(
-            route('tasks.lists.update', list.id),
-            { visibility: v },
-            { preserveScroll: true, preserveState: true, onSuccess: () => visibilityOpt.clear(list.id), onError: () => visibilityOpt.clear(list.id) },
-        );
+        void save('patch', route('tasks.lists.update', list.id), { visibility: v }).then(() => visibilityOpt.clear(list.id));
     };
 
     const headerActions = (
@@ -59,18 +68,18 @@ export default function ListDetail({ list, share, members, tasks }: { list: List
                 type="button"
                 onClick={() => setSharing(true)}
                 aria-label={t('tasks.share_list')}
-                className="border-border text-primary hover:bg-surface flex size-9 items-center justify-center rounded-lg border transition-colors"
+                className="bg-surface text-primary flex size-10 items-center justify-center rounded-full"
             >
-                <UserPlus className="size-4.5" />
+                <UserPlus className="size-5" />
             </button>
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <button
                         type="button"
                         aria-label={t('tasks.list_options')}
-                        className="border-border text-primary hover:bg-surface flex size-9 items-center justify-center rounded-lg border transition-colors"
+                        className="bg-surface text-primary flex size-10 items-center justify-center rounded-full"
                     >
-                        <MoreHorizontal className="size-4.5" />
+                        <MoreHorizontal className="size-5" />
                     </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52">
@@ -110,31 +119,48 @@ export default function ListDetail({ list, share, members, tasks }: { list: List
         </>
     );
 
+    // Phones (T2): no app bar, the back pill and the list's actions instead. Desktop keeps the breadcrumb header.
+    const mobileHeader = (
+        <div className="flex w-full items-center justify-between gap-2">
+            <Link
+                href="/m/tasks"
+                onClick={backClick}
+                prefetch
+                className="bg-surface text-primary inline-flex min-h-10 items-center gap-1.5 rounded-full py-2 pr-4 pl-3 text-base font-semibold"
+            >
+                <ChevronLeft className="size-5" />
+                {t('nav.tasks')}
+            </Link>
+            <div className="flex gap-2">{headerActions}</div>
+        </div>
+    );
+
     return (
-        <AppLayout breadcrumbs={breadcrumbs} actions={headerActions}>
+        <AppLayout breadcrumbs={breadcrumbs} actions={headerActions} mobileHeader={mobileHeader}>
             <Head title={list.name} />
-            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 pb-28">
                 <div className="flex items-center gap-3">
                     <span className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${listColor(list.color)}`}>
                         <Icon className="size-6" />
                     </span>
-                    <div className="min-w-0 flex-1">
-                        <h1 className="font-heading text-primary flex items-center gap-1.5 truncate text-2xl">
-                            {list.name}
-                            {visibility === 'private' && <Lock className="text-muted-foreground size-4 shrink-0" />}
-                        </h1>
-                        <p className="text-muted-foreground text-sm">{t('tasks.progress', { done, total })}</p>
-                    </div>
+                    <h1 className="font-heading text-primary flex min-w-0 flex-1 items-center gap-1.5 text-3xl font-extrabold tracking-tight break-words">
+                        {list.name}
+                        {visibility === 'private' && <Lock className="text-muted-foreground size-4 shrink-0" />}
+                    </h1>
+                    {/* open / all, as in the design ("7/12"). */}
+                    <span className="text-muted-foreground shrink-0 font-mono text-sm font-semibold">
+                        {tasks.filter((x) => !x.done).length}/{total}
+                    </span>
                 </div>
 
-                <TaskTree
+                <TaskRows
                     tasks={tasks}
                     members={members}
-                    canEdit
+                    family={family}
+                    list={list}
+                    lastDone={lastDone}
                     addUrl={route('tasks.tasks.store', list.id)}
                     taskUrl={(id) => route('tasks.tasks.update', id)}
-                    reorderUrl={route('tasks.tasks.reorder', list.id)}
-                    emptyHint={t('tasks.empty_tasks')}
                     addInputRef={addInputRef}
                 />
             </div>
