@@ -1,4 +1,5 @@
 import { router } from '@inertiajs/react';
+import { markChanged } from './live-sync';
 
 // Background saves for taps that update the screen first (optimistic UI): a tick, a delete, a quick add.
 //
@@ -36,7 +37,8 @@ export async function request(method: string, url: string, body?: unknown): Prom
         // A change on the server makes every prefetched page stale (the tab bar prefetches Home for 30s). A plain
         // fetch doesn't flush Inertia's prefetch cache the way a router visit would, so a star set on a to-do then
         // Home showed the page from before the star (2026-10-30). Drop them; the next visit loads fresh.
-        if (result === 'ok') router.flushAll();
+        // markChanged also makes going back to an earlier page reload it (lib/live-sync).
+        if (result === 'ok') markChanged();
         return { result, status: res.status };
     } catch {
         return { result: 'offline', status: 0 };

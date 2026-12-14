@@ -1115,7 +1115,6 @@ class SpendingController extends Controller
             ->values();
 
         return [
-            'familyId' => (int) CurrentFamily::id(),
             'scanEnabled' => ReceiptScanner::configured(),
             'aiCategorize' => TypeSafe::configured(), // type-ahead category suggestion in the spend sheet
             'sources' => $sources,

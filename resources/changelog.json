@@ -3,7 +3,12 @@
         "version": "1.15",
         "date": "2026-12-14",
         "items": [],
-        "fixes": ["In Spending, tapping an expense in the Expenses feed opens it for editing, instead of the list it belongs to"]
+        "fixes": [
+            "Archive a list (or change anything) and go back: the page you return to now shows the change instead of the old version",
+            "Spending, Shopping, To-dos and Projects pages now update by themselves when someone else in the family changes something",
+            "In Romanian, the Shopping module is now called Liste de Cumpărături",
+            "In Spending, tapping an expense in the Expenses feed opens it for editing, instead of the list it belongs to"
+        ]
     },
     {
         "version": "1.14",
