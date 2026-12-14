@@ -50,8 +50,11 @@ test('tasks: edit a task, the list shows the change', async ({ page }, info) => 
     await expect(page.getByRole('button', { name: edited })).toBeVisible();
 });
 
+// Feed rows link to their list with ?edit=<spend id>; the list is the part before the query.
+const feedRow = /\/m\/spending\/events\/\d+\?edit=\d+$/;
+
 test('spending: edit an expense note', async ({ page }, info) => {
-    const event = await nthHref(page, '/m/spending', /\/m\/spending\/events\/\d+$/, 0);
+    const event = (await nthHref(page, '/m/spending', feedRow, 0)).split('?')[0];
     await page.goto(event);
     const note = marker(info.project.name);
     // Expense rows show the payer · category line; pick a different one per project.
@@ -63,6 +66,26 @@ test('spending: edit an expense note', async ({ page }, info) => {
     await expect(page.getByRole('button', { name: new RegExp(note) })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: new RegExp(note) })).toBeVisible();
+});
+
+test('spending: tap an expense in the feed, edit it, back on the feed', async ({ page }, info) => {
+    await page.goto('/m/spending');
+    const hrefs = await page.locator('a[href]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+    const rows = [...new Set(hrefs.filter((h) => feedRow.test(h)))];
+    // Stay off the first list: the test above edits that list's rows in parallel.
+    const firstList = rows[0].split('?')[0];
+    const href = rows.filter((h) => !h.startsWith(`${firstList}?`))[slot(info.project.name)];
+    expect(href, 'a feed row from another list').toBeTruthy();
+
+    await page.locator(`a[href="${href}"]`).click();
+    const dialog = page.getByRole('dialog');
+    const note = marker(info.project.name);
+    await dialog.locator('#note').fill(note);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).toHaveURL(/\/m\/spending$/);
+    await expect(page.getByRole('link', { name: new RegExp(note) })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('link', { name: new RegExp(note) })).toBeVisible();
 });
 
 test('contacts: edit a contact name', async ({ page }, info) => {
