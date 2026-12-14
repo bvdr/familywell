@@ -535,6 +535,12 @@ export default function Event({
         setAdvancedOpen(false);
         setMoveTarget('');
         setMoveError(null);
+        // Opened from the Spending feed: go back there (fresh data, Expenses tab is its default) instead of
+        // leaving the user on a list they never asked to see. replace: the list page was only a host for the form.
+        if (fromFeed.current) {
+            fromFeed.current = false;
+            router.visit(route('spending.index'), { replace: true });
+        }
     };
 
     // addAnyway: the user confirmed the server's soft duplicate warning, so the re-post skips the check.
@@ -585,6 +591,18 @@ export default function Event({
         setEditing(s.id);
         setAdding(true);
     };
+
+    // Tapping an expense in the Spending feed links here with ?edit=<spend id>: open its editor straight away.
+    // ponytail: reuses this page's editor rather than duplicating the full edit form on the feed page.
+    const fromFeed = useRef(false);
+    useEffect(() => {
+        const id = Number(new URLSearchParams(window.location.search).get('edit'));
+        const s = spends.find((x) => x.id === id);
+        if (!s || archived) return;
+        fromFeed.current = true;
+        startEdit(s);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+    }, []);
 
     const startAdd = () => {
         form.reset();

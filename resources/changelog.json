@@ -1,5 +1,11 @@
 [
     {
+        "version": "1.15",
+        "date": "2026-12-14",
+        "items": [],
+        "fixes": ["In Spending, tapping an expense in the Expenses feed opens it for editing, instead of the list it belongs to"]
+    },
+    {
         "version": "1.14",
         "date": "2026-11-16",
         "items": [],

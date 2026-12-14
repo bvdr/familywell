@@ -556,7 +556,7 @@ export default function Events({
                 </ResponsiveModal>
 
                 {/* EXPENSES — flat feed of every spend across the visible lists, newest first. Rows follow the
-                    analytics drill-down style; tapping one opens its list (where it can be edited). */}
+                    analytics drill-down style; tapping one opens its edit form (event.tsx reads ?edit=<spend id>). */}
                 {view === 'expenses' &&
                     (expenses.length === 0 ? (
                         <div className="text-muted-foreground flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
@@ -573,7 +573,7 @@ export default function Events({
                                             {group.items.map((e) => (
                                                 <li key={e.id}>
                                                     <Link
-                                                        href={route('spending.show', e.list_id)}
+                                                        href={route('spending.show', { event: e.list_id, edit: e.id })}
                                                         className="hover:bg-surface active:bg-surface -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors"
                                                     >
                                                         <div className="flex min-w-0 items-center gap-2.5">
