@@ -55,7 +55,6 @@ import { catColor, categoryMap, catLabel, defaultCategoryKey, type CategoryDef }
 import { compressImage, makeThumbnail } from '@/lib/compress-image';
 import { appLocale, useT, type TFn } from '@/lib/i18n';
 import { currencyOptions, money, selectAllOnFocus } from '@/lib/money';
-import { loadEcho } from '@/lib/realtime';
 import { save } from '@/lib/save';
 import { type BreadcrumbItem } from '@/types';
 
@@ -181,7 +180,6 @@ export default function Event({
     participants,
     transfers,
     mySummary,
-    familyId,
     share,
     guestShare,
     scanEnabled,
@@ -197,7 +195,6 @@ export default function Event({
     participants: Participant[];
     transfers: Transfer[];
     mySummary: MySummary;
-    familyId: number;
     share: ShareState;
     guestShare: GuestShareState;
     scanEnabled: boolean;
@@ -379,21 +376,6 @@ export default function Event({
             </DropdownMenu>
         </>
     );
-
-    // Live sync: a change from anyone in the family reloads this page's data. Best-effort.
-    // Echo arrives after first paint (lib/realtime), so wait for it; `left` stops a late arrival subscribing an unmounted page.
-    useEffect(() => {
-        const channel = `family.${familyId}`;
-        let left = false;
-        void loadEcho().then((echo) => {
-            if (left || !echo) return;
-            echo.private(channel).listen('.SpendingChanged', () => router.reload());
-        });
-        return () => {
-            left = true;
-            window.Echo?.leave(channel);
-        };
-    }, [familyId]);
 
     // Currency choices as Picker options: every supported currency for the expense form; the header display
     // switcher only offers the ones we have a rate for (a missing rate would show the base figure under the

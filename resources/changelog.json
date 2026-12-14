@@ -1,5 +1,14 @@
 [
     {
+        "version": "1.15",
+        "date": "2026-12-14",
+        "items": [],
+        "fixes": [
+            "Archive a list (or change anything) and go back: the page you return to now shows the change instead of the old version",
+            "Spending, Shopping, To-dos and Projects pages now update by themselves when someone else in the family changes something"
+        ]
+    },
+    {
         "version": "1.14",
         "date": "2026-11-16",
         "items": [],

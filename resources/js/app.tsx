@@ -36,10 +36,10 @@ import { identify, trackQueued } from './lib/analytics';
 import { setFamilyTimezone } from './lib/date-groups';
 import { appLocale, setAppLocale, useT } from './lib/i18n';
 import { listenForInstallPrompt } from './lib/install';
+import { startLiveSync } from './lib/live-sync';
 import { loadModules, registerSlot } from './lib/modules';
 import { watchPrefetches } from './lib/prefetch-watch';
 import { registerServiceWorker } from './lib/push';
-import { loadEcho } from './lib/realtime';
 import { startShoppingOutbox } from './lib/shopping-outbox';
 
 declare global {
@@ -64,6 +64,10 @@ armCrashRecovery();
 // the family's zone is empty). A cookie, so every request carries it with no extra call. A year, refreshed every load.
 document.cookie = `fw_tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}; path=/; max-age=31536000; samesite=lax`;
 
+// Realtime is not needed for the first paint: fetch its chunk once the browser is idle (lib/realtime). Safari has no
+// requestIdleCallback, hence the timeout fallback.
+const whenIdle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1000));
+
 // Every page's lazy chunk. Shared by resolve and the warm-up below, so both hit the same module.
 const pages = import.meta.glob('./pages/**/*.tsx');
 
@@ -80,6 +84,8 @@ createInertiaApp({
         setFamilyTimezone(props.initialPage.props.timezone as string | null | undefined);
         identify(props.initialPage.props.analyticsId);
         trackQueued(props.initialPage.props.analyticsEvents);
+        // Live sync for every page: family broadcasts + reload-on-back after a change (lib/live-sync).
+        startLiveSync(props.initialPage, whenIdle);
 
         root.render(
             <ErrorBoundary>
@@ -127,8 +133,3 @@ startShoppingOutbox();
 void registerServiceWorker();
 // Keep Chrome's one-tap install offer for the onboarding's install step (lib/install.ts).
 listenForInstallPrompt();
-
-// Realtime is not needed for the first paint: fetch its chunk once the browser is idle (lib/realtime). Safari has no
-// requestIdleCallback, hence the timeout fallback.
-const whenIdle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1000));
-whenIdle(() => void loadEcho());
