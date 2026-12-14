@@ -27,7 +27,7 @@
         "members": "Membri",
         "modules": "Module",
         "projects": "Proiecte",
-        "shopping": "Cumpărături",
+        "shopping": "Liste de Cumpărături",
         "spending": "Cheltuieli",
         "tasks": "Sarcini",
         "notes": "Notițe",
@@ -54,6 +54,9 @@
         "modules_on_few": ":count active",
         "modules_on_other": ":count de active",
         "pin_hint": "Ține apăsat pe un modul ca să-l fixezi în bara de jos (maxim 3)."
+    },
+    "nav_tab": {
+        "shopping": "Liste"
     },
     "dashboard": {
         "good_morning": "Bună dimineața",
