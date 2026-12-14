@@ -51,7 +51,7 @@ class UpdateTask extends Tool
             'done' => ['sometimes', 'boolean'],
         ]);
         $user = $this->user();
-        $task = TaskData::task($user, $data['task_id']);
+        $task = TaskData::task($user, $data['task_id'], true);
         if (! $task) {
             return $this->notFound('Task');
         }

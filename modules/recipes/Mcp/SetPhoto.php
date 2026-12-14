@@ -37,7 +37,7 @@ class SetPhoto extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $recipe = RecipeData::recipe($this->user(), $request->get('recipe_id'));
+        $recipe = RecipeData::recipe($this->user(), $request->get('recipe_id'), true);
         if (! $recipe) {
             return $this->notFound('Recipe');
         }

@@ -36,7 +36,7 @@ class TasksServiceProvider extends ServiceProvider
         // screen, else the list this person added to last, else their first list (else a new one named like the
         // module); the card names that list up front (target) so it's clear where it lands.
         // The lists this person can add to, in their order: what the reader may pick for `list`.
-        $lists = fn (User $user) => TaskList::visibleTo($user->id)->whereNull('archived_at')->orderBy('position');
+        $lists = fn (User $user) => TaskList::editableBy($user->id)->whereNull('archived_at')->orderBy('position');
         $pickList = function (User $user, AddContext $ctx, array $v = []) use ($lists): ?TaskList {
             // Picked by hand in Add details: that list, and a list this person can't add to is an error, not a silent
             // fallback (it would land somewhere they didn't choose).
@@ -45,7 +45,7 @@ class TasksServiceProvider extends ServiceProvider
                 return null;
             }
             if (filled($v['list_id'] ?? null)) {
-                $list = TaskData::list($user, $v['list_id']);
+                $list = TaskData::list($user, $v['list_id'], true);
 
                 return $list && ! $list->archived_at ? $list : throw ValidationException::withMessages(['list_id' => Translations::get('add_details.list_gone')]);
             }
@@ -54,8 +54,8 @@ class TasksServiceProvider extends ServiceProvider
             $lastList = Task::where('created_by', $user->id)->whereNotNull('task_list_id')->latest('id')->value('task_list_id');
 
             return $named
-                ?? ($ctx->module === 'tasks' && $ctx->entityId ? TaskData::list($user, $ctx->entityId) : null)
-                ?? ($lastList ? TaskData::list($user, $lastList) : null)
+                ?? ($ctx->module === 'tasks' && $ctx->entityId ? TaskData::list($user, $ctx->entityId, true) : null)
+                ?? ($lastList ? TaskData::list($user, $lastList, true) : null)
                 ?? $lists($user)->first();
         };
         AddKinds::register('todo', 'tasks', [

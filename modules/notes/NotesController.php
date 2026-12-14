@@ -99,7 +99,7 @@ class NotesController extends Controller
                 'pinned' => $note->pinned,
                 'folderId' => $note->folder_id,
                 'visibility' => $note->visibility(),
-                'canEdit' => $this->access->roleFor($request->user(), $note) !== null,
+                'canEdit' => $this->access->canEdit($request->user(), $note),
             ],
             'folders' => Folder::query()->orderBy('position')->latest('id')
                 ->get(['id', 'name', 'color'])->map(fn ($f) => [
@@ -111,7 +111,7 @@ class NotesController extends Controller
 
     public function updateNote(Request $request, Note $note): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $note) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $note), 403);
 
         $data = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
@@ -121,6 +121,9 @@ class NotesController extends Controller
             'folder_id' => ['sometimes', 'nullable', 'integer', 'exists:notes_folders,id'],
             'visibility' => ['sometimes', 'in:family,invited,private'],
         ]);
+
+        // #412: who can see it is the owner's call (same rule as ShareController::visibility); an editor edits content only.
+        abort_if(array_key_exists('visibility', $data) && ! $this->access->canManage($request->user(), $note), 403);
 
         $note->fill(array_intersect_key($data, array_flip(['title', 'body', 'color', 'pinned', 'folder_id'])))->save();
 

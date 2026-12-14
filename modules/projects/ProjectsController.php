@@ -177,7 +177,7 @@ class ProjectsController extends Controller
 
     public function updateProject(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -190,6 +190,9 @@ class ProjectsController extends Controller
             'archived' => ['sometimes', 'boolean'],
             'visibility' => ['sometimes', 'in:family,invited,private'],
         ]);
+
+        // #412: who can see it is the owner's call (same rule as ShareController::visibility); an editor edits content only.
+        abort_if(array_key_exists('visibility', $data) && ! $this->access->canManage($request->user(), $project), 403);
 
         $project->updateFrom($request->user(), $data);
         Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
@@ -243,7 +246,7 @@ class ProjectsController extends Controller
     // ---- Cover photo (R2, same pattern as spend receipts) ----
     public function uploadCover(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $request->validate([
             'photo' => ['required', 'image', 'max:12288'],   // full image, up to 12 MB (client compresses first)
             'photo_thumb' => ['nullable', 'image', 'max:4096'], // small client-generated variant for cards
@@ -269,7 +272,7 @@ class ProjectsController extends Controller
 
     public function deleteCover(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         StoredImage::delete($project->cover_path);
         $project->update(['cover_path' => null]);
         Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
@@ -287,14 +290,14 @@ class ProjectsController extends Controller
         abort_unless((int) $task->family_id === (int) CurrentFamily::id(), 404);
         $project = Project::forTask($task);
         abort_unless($project, 404);
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
 
         return $project;
     }
 
     public function storeTask(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'note' => ['nullable', 'string', 'max:255'],
@@ -315,7 +318,7 @@ class ProjectsController extends Controller
     // tasks stay linked and nested tasks (reached via their parent) do not.
     public function reorderTasks(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate([
             'order' => ['present', 'array'],
             'order.*.id' => ['required', 'integer'],
@@ -387,7 +390,7 @@ class ProjectsController extends Controller
     // ---- Dependencies (blocked by) ----
     public function storeDependency(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'note' => ['nullable', 'string', 'max:255'],
@@ -405,7 +408,7 @@ class ProjectsController extends Controller
 
     public function updateDependency(Request $request, ProjectDependency $dependency): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $dependency->project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $dependency->project), 403);
         $dependency->update($request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'note' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -418,7 +421,7 @@ class ProjectsController extends Controller
 
     public function destroyDependency(Request $request, ProjectDependency $dependency): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $dependency->project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $dependency->project), 403);
         $project = $dependency->project;
         $name = $dependency->name;
         $dependency->delete();
@@ -432,7 +435,7 @@ class ProjectsController extends Controller
     // ---- Linked shopping lists ----
     public function linkList(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate(['list_ids' => ['required', 'array'], 'list_ids.*' => ['integer']]);
         foreach ($data['list_ids'] as $id) {
             // Family scope on both models keeps cross-family links out.
@@ -448,7 +451,7 @@ class ProjectsController extends Controller
     // Create a brand-new shopping list (optionally seeded with items) and link it to the project.
     public function createList(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'items' => ['nullable', 'array', 'max:100'],
@@ -469,7 +472,7 @@ class ProjectsController extends Controller
 
     public function unlinkList(Request $request, Project $project, int $list): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $project->links()->where(['linkable_type' => 'shopping_list', 'linkable_id' => $list])->delete();
         Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
 
@@ -480,7 +483,7 @@ class ProjectsController extends Controller
     // Each carries its item count and a short "shared with" label for the row subtitle.
     public function linkableLists(Request $request, Project $project)
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $linked = $project->links()->where('linkable_type', 'shopping_list')->pluck('linkable_id')->all();
         $memberNames = Family::findOrFail(CurrentFamily::id())->members->pluck('name', 'id');
 
@@ -504,7 +507,7 @@ class ProjectsController extends Controller
     // ---- Linked notes ----
     public function linkNote(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate(['note_ids' => ['required', 'array'], 'note_ids.*' => ['integer']]);
         foreach ($data['note_ids'] as $id) {
             // Family scope keeps cross-family links out.
@@ -520,7 +523,7 @@ class ProjectsController extends Controller
     // Create a blank note, link it, and drop the user straight into its editor to write.
     public function createNote(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate(['title' => ['nullable', 'string', 'max:255']]);
 
         $note = Note::create(['title' => $data['title'] ?? '', 'created_by' => $request->user()->id]);
@@ -533,7 +536,7 @@ class ProjectsController extends Controller
 
     public function unlinkNote(Request $request, Project $project, int $note): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $project->links()->where(['linkable_type' => 'note', 'linkable_id' => $note])->delete();
         Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
 
@@ -543,7 +546,7 @@ class ProjectsController extends Controller
     // Notes the family has, for the "link a note" picker (excludes already-linked ones).
     public function linkableNotes(Request $request, Project $project)
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         $linked = $project->links()->where('linkable_type', 'note')->pluck('linkable_id')->all();
         $userId = $request->user()->id;
 
@@ -567,7 +570,7 @@ class ProjectsController extends Controller
     // enabled, visibility) live in ProjectLinkables so the MCP tools apply exactly the same ones.
     public function linkables(Request $request, Project $project, string $type)
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         abort_unless(ProjectLinkables::enabled($type), 404);
 
         return response()->json(['items' => ProjectLinkables::candidates($project, $request->user(), $type)]);
@@ -575,7 +578,7 @@ class ProjectsController extends Controller
 
     public function linkItems(Request $request, Project $project, string $type): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         abort_unless(ProjectLinkables::enabled($type), 404);
         $data = $request->validate(['ids' => ['required', 'array'], 'ids.*' => ['integer']]);
         foreach ($data['ids'] as $id) {
@@ -590,7 +593,7 @@ class ProjectsController extends Controller
     // sheet), linked in the same step and kept out of monthly spending by default (ProjectLinkables).
     public function createSpendList(Request $request, Project $project): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         abort_unless(ProjectLinkables::enabled(ProjectLinkables::SPEND), 404);
         $data = $request->validate(['name' => ['required', 'string', 'max:255']]);
 
@@ -605,7 +608,7 @@ class ProjectsController extends Controller
     // Removes the link only; the spending list / contact itself is untouched.
     public function unlinkItem(Request $request, Project $project, string $type, int $id): RedirectResponse
     {
-        abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+        abort_unless($this->access->canEdit($request->user(), $project), 403);
         ProjectLinkables::unlink($project, $type, $id);
         Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
 

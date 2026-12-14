@@ -30,7 +30,7 @@ class DeleteProject extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $user = $this->user();
-        $project = ProjectData::project($user, $request->get('project_id'));
+        $project = ProjectData::project($user, $request->get('project_id'), true);
         if (! $project) {
             return $this->notFound('Project');
         }

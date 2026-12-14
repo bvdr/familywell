@@ -39,7 +39,7 @@ class LinkItem extends Tool
             'type' => ['required', 'in:spend_list,contact'],
             'id' => ['required', 'integer'],
         ]);
-        $project = ProjectData::project($this->user(), $data['project_id']);
+        $project = ProjectData::project($this->user(), $data['project_id'], true);
         if (! $project) {
             return $this->notFound('Project');
         }

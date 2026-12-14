@@ -51,7 +51,7 @@ class UpdateItem extends Tool
             'alt_stores' => ['sometimes', 'nullable', 'array'],
             'alt_stores.*' => ['string', 'max:120'],
         ]);
-        $item = ShoppingData::item($this->user(), $data['item_id']);
+        $item = ShoppingData::item($this->user(), $data['item_id'], true);
         if (! $item) {
             return $this->notFound('Item');
         }

@@ -158,7 +158,8 @@ export default function NoteDetail({ note, folders, share }: { note: Note; folde
                         </DropdownMenuItem>
                     ))}
                     <DropdownMenuSeparator />
-                    {view.visibility === 'family' ? (
+                    {/* Only the owner decides who sees the note (#412); the server refuses it to anyone else. */}
+                    {!share?.canManage ? null : view.visibility === 'family' ? (
                         <DropdownMenuItem onSelect={() => save({ visibility: 'private' })}>
                             <Lock className="size-4" /> {t('notes.make_private')}
                         </DropdownMenuItem>

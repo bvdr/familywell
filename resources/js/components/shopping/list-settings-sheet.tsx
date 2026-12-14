@@ -38,6 +38,7 @@ export function ListSettingsSheet({
     open,
     onOpenChange,
     list,
+    canManage,
     defaults,
     shops,
     boughtCount,
@@ -46,6 +47,8 @@ export function ListSettingsSheet({
     open: boolean;
     onOpenChange: (v: boolean) => void;
     list: ListPrefs;
+    /** Owner only: shows "Who can see" (#412). */
+    canManage: boolean;
     defaults: ListDefaults;
     shops: { name: string; logo: string | null }[];
     boughtCount: number;
@@ -247,26 +250,31 @@ export function ListSettingsSheet({
                         <span className="text-primary text-sm font-semibold">{t('shopping.name_label')}</span>
                         <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" className="h-12 text-base" />
                     </label>
-                    <div className="flex flex-col gap-2">
-                        <span className="text-primary text-sm font-semibold">{t('shopping.who_can_see')}</span>
-                        <div role="radiogroup" className="bg-muted flex rounded-full p-1">
-                            {VISIBILITY.map((v) => (
-                                <button
-                                    key={v.key}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={list.visibility === v.key}
-                                    onClick={() => patch({ visibility: v.key })}
-                                    className={cn(
-                                        'flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full text-sm',
-                                        list.visibility === v.key ? 'bg-surface-card text-primary font-semibold shadow-sm' : 'text-muted-foreground',
-                                    )}
-                                >
-                                    <v.icon className="size-4" /> {t(v.label)}
-                                </button>
-                            ))}
+                    {/* Only the owner decides who sees the list (#412); the server refuses it to anyone else. */}
+                    {canManage && (
+                        <div className="flex flex-col gap-2">
+                            <span className="text-primary text-sm font-semibold">{t('shopping.who_can_see')}</span>
+                            <div role="radiogroup" className="bg-muted flex rounded-full p-1">
+                                {VISIBILITY.map((v) => (
+                                    <button
+                                        key={v.key}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={list.visibility === v.key}
+                                        onClick={() => patch({ visibility: v.key })}
+                                        className={cn(
+                                            'flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full text-sm',
+                                            list.visibility === v.key
+                                                ? 'bg-surface-card text-primary font-semibold shadow-sm'
+                                                : 'text-muted-foreground',
+                                        )}
+                                    >
+                                        <v.icon className="size-4" /> {t(v.label)}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
                     <div className={card}>
                         <SettingsRow icon={IconNow} title={t('shopping.icon')} value={t('shopping.change')} onClick={() => setView('icon')} />
                         <SettingsRow

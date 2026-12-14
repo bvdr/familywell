@@ -44,7 +44,7 @@ class AddTask extends Tool
             'parent_id' => ['nullable', 'integer'],
         ]);
         $user = $this->user();
-        $project = ProjectData::project($user, $data['project_id']);
+        $project = ProjectData::project($user, $data['project_id'], true);
         if (! $project) {
             return $this->notFound('Project');
         }

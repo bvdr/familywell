@@ -34,11 +34,11 @@ class ShoppingServiceProvider extends ServiceProvider
         // on screen, else the list this person added to last, else their first list (else a new one); the card names
         // that list up front (target). Already on the list (not bought) = merged, not added twice (design H2c).
         // The lists this person can add to, in their order: what the reader may pick for `list`.
-        $lists = fn (User $user) => ShoppingList::visibleTo($user->id)->whereNull('archived_at')->orderBy('position');
+        $lists = fn (User $user) => ShoppingList::editableBy($user->id)->whereNull('archived_at')->orderBy('position');
         $pickList = function (User $user, AddContext $ctx, array $v = []) use ($lists): ?ShoppingList {
             // Picked by hand in Add details: that list; one this person can't add to is an error, never a silent fallback.
             if (filled($v['list_id'] ?? null)) {
-                $list = ShoppingData::list($user, $v['list_id']);
+                $list = ShoppingData::list($user, $v['list_id'], true);
 
                 return $list && ! $list->archived_at ? $list : throw ValidationException::withMessages(['list_id' => Translations::get('add_details.list_gone')]);
             }
@@ -47,8 +47,8 @@ class ShoppingServiceProvider extends ServiceProvider
             $lastList = ShoppingItem::where('created_by', $user->id)->latest('id')->value('shopping_list_id');
 
             return $named
-                ?? ($ctx->module === 'shopping' && $ctx->entityId ? ShoppingData::list($user, $ctx->entityId) : null)
-                ?? ($lastList ? ShoppingData::list($user, $lastList) : null)
+                ?? ($ctx->module === 'shopping' && $ctx->entityId ? ShoppingData::list($user, $ctx->entityId, true) : null)
+                ?? ($lastList ? ShoppingData::list($user, $lastList, true) : null)
                 ?? $lists($user)->first();
         };
         AddKinds::register('shopping_item', 'shopping', [

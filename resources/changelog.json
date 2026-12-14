@@ -8,7 +8,8 @@
             "Spending, Shopping, To-dos and Projects pages now update by themselves when someone else in the family changes something",
             "In Romanian, the Shopping module is now called Liste de Cumpărături",
             "In Romanian, To-dos are now called De făcut instead of Sarcini",
-            "In Spending, tapping an expense in the Expenses feed opens it for editing, instead of the list it belongs to"
+            "In Spending, tapping an expense in the Expenses feed opens it for editing, instead of the list it belongs to",
+            "Someone you share a shopping list, to-do list, note or project with as a viewer can now only look at it, not change it, and only the owner decides who can see it"
         ]
     },
     {

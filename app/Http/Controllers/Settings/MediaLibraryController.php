@@ -82,7 +82,7 @@ class MediaLibraryController extends Controller
     {
         if ($type === 'cover') {
             $project = Project::findOrFail($id); // BelongsToFamily scopes this to the current family
-            abort_unless($this->access->roleFor($request->user(), $project) !== null, 403);
+            abort_unless($this->access->canEdit($request->user(), $project), 403);
             StoredImage::delete($project->cover_path);
             $project->update(['cover_path' => null]);
             Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
@@ -94,7 +94,7 @@ class MediaLibraryController extends Controller
             $receipt = SpendReceipt::findOrFail($id);
             $spend = Spend::findOrFail($receipt->spend_id); // family-scoped: 404s if not our family
             $event = SpendEvent::findOrFail($spend->spend_event_id);
-            abort_unless($this->access->roleFor($request->user(), $event) !== null, 403);
+            abort_unless($this->access->canEdit($request->user(), $event), 403);
             Storage::disk('r2')->delete($receipt->path);
             $receipt->delete();
             Realtime::broadcast(new SpendingChanged((int) CurrentFamily::id()));

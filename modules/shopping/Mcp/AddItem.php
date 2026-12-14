@@ -45,7 +45,7 @@ class AddItem extends Tool
             'alt_stores.*' => ['string', 'max:120'],
         ]);
         $user = $this->user();
-        $list = ShoppingData::list($user, $data['list_id']);
+        $list = ShoppingData::list($user, $data['list_id'], true);
         if (! $list) {
             return $this->notFound('List');
         }

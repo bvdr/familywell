@@ -31,7 +31,7 @@ class ShoppingTrash implements TrashSource
             default => null,
         };
         $list = $model instanceof ShoppingItem ? $model->list : $model;
-        if (! $model || ! $list || app(ShareAccess::class)->roleFor($user, $list) === null) {
+        if (! $model || ! $list || ! app(ShareAccess::class)->canEdit($user, $list)) {
             return null;
         }
         $model->restore();

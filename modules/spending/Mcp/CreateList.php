@@ -58,7 +58,7 @@ class CreateList extends Tool
             if (! $user->tokenCan('projects:write') || ! app(ModuleRegistry::class)->isEnabled('projects', (int) CurrentFamily::id())) {
                 return Response::error('This connection has no write access to projects. Reconnect and allow it to link the list to a project.');
             }
-            $project = ProjectData::project($user, $data['project_id']);
+            $project = ProjectData::project($user, $data['project_id'], true);
             if (! $project) {
                 return $this->notFound('Project');
             }

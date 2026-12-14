@@ -55,7 +55,7 @@ class UpdateProject extends Tool
             'waiting_on' => ['sometimes', 'nullable', 'string', 'max:255'],
             'archived' => ['sometimes', 'boolean'],
         ]);
-        $project = ProjectData::project($this->user(), $data['project_id']);
+        $project = ProjectData::project($this->user(), $data['project_id'], true);
         if (! $project) {
             return $this->notFound('Project');
         }

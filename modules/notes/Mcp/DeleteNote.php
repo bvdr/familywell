@@ -31,7 +31,7 @@ class DeleteNote extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $user = $this->user();
-        $note = NoteData::note($user, $request->get('note_id'));
+        $note = NoteData::note($user, $request->get('note_id'), true);
         if (! $note) {
             return $this->notFound('Note');
         }
