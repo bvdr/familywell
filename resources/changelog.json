@@ -1,5 +1,13 @@
 [
     {
+        "version": "1.16",
+        "date": "2026-12-16",
+        "items": [],
+        "fixes": [
+            "Private notes and shopping lists now stay private in Projects too: they only show up for the people who can open them"
+        ]
+    },
+    {
         "version": "1.15",
         "date": "2026-12-14",
         "items": [],

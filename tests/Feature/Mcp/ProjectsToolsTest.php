@@ -35,13 +35,18 @@ it('creates a project, adds tasks and a sub-task, and reads it back', function (
     CurrentFamily::set($family->id);
     $list = ShoppingList::create(['name' => 'Hardware', 'created_by' => $users[0]->id]);
     Project::find($p['id'])->links()->create(['linkable_type' => 'shopping_list', 'linkable_id' => $list->id]);
+    // Another member's private list stays out of projects_get even when linked.
+    $secret = ShoppingList::create(['name' => 'Secret gifts', 'created_by' => $users[1]->id]);
+    $secret->shares()->create(['user_id' => $users[1]->id, 'role' => 'owner']);
+    $secret->setVisibility('private');
+    Project::find($p['id'])->links()->create(['linkable_type' => 'shopping_list', 'linkable_id' => $secret->id]);
     Project::find($p['id'])->dependencies()->create(['name' => 'Plumber', 'status' => 'pending', 'created_by' => $users[0]->id]);
 
     [, $got] = mcpTool($token, 'projects_get', ['project_id' => $p['id']]);
     expect($got['tasks'])->toHaveCount(1)
         ->and($got['tasks'][0]['subtasks'][0]['title'])->toBe('Visit shop')
         ->and($got['dependencies'][0]['name'])->toBe('Plumber')
-        ->and($got['shopping_lists'][0]['name'])->toBe('Hardware')
+        ->and(collect($got['shopping_lists'])->pluck('name')->all())->toBe(['Hardware'])
         ->and($got['tasks_total'])->toBe(1);
 
     [, $all] = mcpTool($token, 'projects_list');

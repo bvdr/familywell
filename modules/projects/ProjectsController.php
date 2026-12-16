@@ -115,15 +115,16 @@ class ProjectsController extends Controller
         $projectTasks = Task::whereIn('id', $taskIds)->whereNull('parent_id')
             ->with('subtasks')->orderBy('position')->orderBy('id')->get();
 
-        // Linked shopping lists: show each with its bought/total progress.
+        // Linked shopping lists: show each with its bought/total progress. A link never grants access, so lists and
+        // notes are filtered per viewer here too: the linker may see an item that other project members can't.
         $listIds = $project->links()->where('linkable_type', 'shopping_list')->pluck('linkable_id');
-        $lists = ShoppingList::whereIn('id', $listIds)->withCount([
+        $lists = ShoppingList::visibleTo($request->user()->id)->whereIn('id', $listIds)->withCount([
             'items', 'items as bought_count' => fn ($q) => $q->where('bought', true),
         ])->get();
 
-        // Linked notes.
+        // Linked notes (visible to this viewer only, see above).
         $noteIds = $project->links()->where('linkable_type', 'note')->pluck('linkable_id');
-        $notes = Note::whereIn('id', $noteIds)->get();
+        $notes = Note::visibleTo($request->user()->id)->whereIn('id', $noteIds)->get();
 
         return Inertia::render('projects/project', [
             'project' => [
@@ -437,11 +438,10 @@ class ProjectsController extends Controller
     {
         abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate(['list_ids' => ['required', 'array'], 'list_ids.*' => ['integer']]);
-        foreach ($data['list_ids'] as $id) {
-            // Family scope on both models keeps cross-family links out.
-            if (ShoppingList::whereKey($id)->exists()) {
-                $project->links()->firstOrCreate(['linkable_type' => 'shopping_list', 'linkable_id' => $id]);
-            }
+        // Ids come from the client: the family scope keeps other families out, visibleTo() keeps out what another
+        // member made private. Both are skipped silently, like linkItems.
+        foreach (ShoppingList::visibleTo($request->user()->id)->whereIn('id', $data['list_ids'])->pluck('id') as $id) {
+            $project->links()->firstOrCreate(['linkable_type' => 'shopping_list', 'linkable_id' => $id]);
         }
         Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
 
@@ -479,7 +479,7 @@ class ProjectsController extends Controller
         return back();
     }
 
-    // Shopping lists the family has, for the "link a list" picker (excludes already-linked ones).
+    // Shopping lists this user can see, for the "link a list" picker (excludes already-linked ones).
     // Each carries its item count and a short "shared with" label for the row subtitle.
     public function linkableLists(Request $request, Project $project)
     {
@@ -487,7 +487,7 @@ class ProjectsController extends Controller
         $linked = $project->links()->where('linkable_type', 'shopping_list')->pluck('linkable_id')->all();
         $memberNames = Family::findOrFail(CurrentFamily::id())->members->pluck('name', 'id');
 
-        $lists = ShoppingList::whereNull('archived_at')->whereNotIn('id', $linked)
+        $lists = ShoppingList::visibleTo($request->user()->id)->whereNull('archived_at')->whereNotIn('id', $linked)
             ->withCount('items')->with(['shareSetting', 'shares'])->latest()->get();
 
         return response()->json([
@@ -509,11 +509,10 @@ class ProjectsController extends Controller
     {
         abort_unless($this->access->canEdit($request->user(), $project), 403);
         $data = $request->validate(['note_ids' => ['required', 'array'], 'note_ids.*' => ['integer']]);
-        foreach ($data['note_ids'] as $id) {
-            // Family scope keeps cross-family links out.
-            if (Note::whereKey($id)->exists()) {
-                $project->links()->firstOrCreate(['linkable_type' => 'note', 'linkable_id' => $id]);
-            }
+        // Ids come from the client: the family scope keeps other families out, visibleTo() keeps out what another
+        // member made private. Both are skipped silently, like linkItems.
+        foreach (Note::visibleTo($request->user()->id)->whereIn('id', $data['note_ids'])->pluck('id') as $id) {
+            $project->links()->firstOrCreate(['linkable_type' => 'note', 'linkable_id' => $id]);
         }
         Realtime::broadcast(new ProjectsChanged((int) CurrentFamily::id()));
 

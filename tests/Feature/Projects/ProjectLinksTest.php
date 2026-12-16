@@ -6,7 +6,9 @@ use App\Support\Modules\ModuleRegistry;
 use App\Support\Tenancy\CurrentFamily;
 use Inertia\Testing\AssertableInertia;
 use Modules\Contacts\Person;
+use Modules\Notes\Note;
 use Modules\Projects\Project;
+use Modules\Shopping\ShoppingList;
 use Modules\Spending\Spend;
 use Modules\Spending\SpendEvent;
 
@@ -110,4 +112,48 @@ it('refuses to link for someone with no access to the project', function () {
     $budget = spendList($users[1], 'Mine');
 
     actingAs($users[1])->post("/m/projects/{$project->id}/links/spend_event", ['ids' => [$budget->id]])->assertForbidden();
+});
+
+// Security report (v1.3.0): linking by raw id showed another member's private note/list on the project page.
+it('never links, offers or shows a private note or shopping list the viewer cannot see', function () {
+    [$family, $users, $project] = linksFamily();
+    foreach (['notes', 'shopping'] as $module) {
+        app(ModuleRegistry::class)->enable($module, $family->id);
+    }
+    [$viewer, $other] = $users;
+    $make = function (string $model, array $data, ?string $visibility = null) use ($other) {
+        $m = $model::create($data + ['created_by' => $other->id]);
+        $m->shares()->create(['user_id' => $other->id, 'role' => 'owner']);
+        if ($visibility) {
+            $m->setVisibility($visibility);
+        }
+
+        return $m;
+    };
+    $openNote = $make(Note::class, ['title' => 'Open note', 'body' => 'hello']);
+    $secretNote = $make(Note::class, ['title' => 'Secret diary', 'body' => 'SECRET-BODY'], 'private');
+    $openList = $make(ShoppingList::class, ['name' => 'Open list']);
+    $secretList = $make(ShoppingList::class, ['name' => 'Secret gifts'], 'private');
+    // Invited = hidden from the family too, except for the people it is shared with (a viewer may link it).
+    $sharedNote = $make(Note::class, ['title' => 'Shared note', 'body' => 'for you'], 'invited');
+    $sharedNote->shares()->create(['user_id' => $viewer->id, 'role' => 'viewer']);
+
+    actingAs($viewer);
+    // The pickers don't offer the private ones...
+    $this->getJson("/m/projects/{$project->id}/linkable-notes")->assertJsonCount(2, 'notes')->assertDontSee('Secret diary');
+    $this->getJson("/m/projects/{$project->id}/linkable-lists")->assertJsonCount(1, 'lists')->assertDontSee('Secret gifts');
+
+    // ...and hand-crafted ids are skipped, while visible ones in the same request still link.
+    $this->post("/m/projects/{$project->id}/notes", ['note_ids' => [$secretNote->id, $openNote->id, $sharedNote->id]])->assertRedirect();
+    $this->post("/m/projects/{$project->id}/lists", ['list_ids' => [$secretList->id, $openList->id]])->assertRedirect();
+    expect($project->links()->where('linkable_type', 'note')->orderBy('linkable_id')->pluck('linkable_id')->all())->toBe([$openNote->id, $sharedNote->id])
+        ->and($project->links()->where('linkable_type', 'shopping_list')->pluck('linkable_id')->all())->toBe([$openList->id]);
+
+    // Links that already exist (made before the fix, or by the owner) stay hidden from whoever can't see the item.
+    $project->links()->create(['linkable_type' => 'note', 'linkable_id' => $secretNote->id]);
+    $project->links()->create(['linkable_type' => 'shopping_list', 'linkable_id' => $secretList->id]);
+    $this->get("/m/projects/{$project->id}")->assertDontSee('SECRET-BODY')->assertInertia(fn (AssertableInertia $page) => $page
+        ->has('notes', 2)->has('lists', 1)->where('lists.0.name', 'Open list'));
+    actingAs($other)->get("/m/projects/{$project->id}")->assertInertia(fn (AssertableInertia $page) => $page
+        ->has('notes', 3)->has('lists', 2)); // the owner still sees everything linked
 });
