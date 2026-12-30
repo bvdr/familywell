@@ -238,9 +238,9 @@ class DemoSeeder extends Seeder
         }
 
         $lists = [
-            ['Weekly groceries', "Trader Joe's", 'green', 'cart', 'Sarah', [
+            ['Weekly groceries', "Trader Joe's", 'green', 'basket', 'Sarah', [
                 ['Bananas', '1 bunch', 'produce', true], ['Avocados', '4', 'produce', true], ['Baby spinach', '1 bag', 'produce', false],
-                ['Whole milk', '1 gal', 'dairy', true], ['Eggs', '1 dozen', 'dairy', false], ['Greek yogurt', '2', 'dairy', false],
+                ['Whole milk', '1 bottle', 'dairy', true], ['Eggs', '1 carton', 'dairy', false], ['Greek yogurt', '2', 'dairy', false],
                 ['Sourdough loaf', '1', 'bakery', false], ['Chicken thighs', '2 lb', 'meat', false],
                 ['Frozen mango', '1 bag', 'frozen', true], ['Sparkling water', '12-pack', 'beverages', false],
                 ['Olive oil', '1', 'pantry', false], ['Peanut butter', '1 jar', 'pantry', false],
@@ -277,6 +277,27 @@ class DemoSeeder extends Seeder
                 ]);
             }
         }
+
+        // Items on no list: they only live under Items, and under their shop when they have one.
+        foreach ([['Birthday candles', '1 pack', 'household', null], ['Allergy tablets', '1 box', 'other', 'Target'], ['Oat milk', '2 bottles', 'dairy', null]] as [$item, $qty, $dept, $store]) {
+            ShoppingItem::create([
+                'name' => $this->t($item), 'quantity' => $this->t($qty), 'department' => $dept, 'note' => $item === 'Oat milk' ? $this->t('Barista, unsweetened') : null,
+                'store' => $store ? $this->t($store) : null, 'created_by' => $this->u['Sarah']->id, 'assigned_to' => $item === 'Allergy tablets' ? $this->u['David']->id : null,
+            ]);
+        }
+
+        // Two archived lists for Archived lists, and one only Sarah sees (the lock on its card).
+        foreach ([['Camping trip', 'tent', 33, ['Marshmallows', 'Firewood', 'Bug spray']], ['Halloween', 'party', 60, ['Pumpkins', 'Candy']]] as [$name, $icon, $daysAgo, $items]) {
+            $list = ShoppingList::create(['name' => $this->t($name), 'icon' => $icon, 'created_by' => $this->u['Sarah']->id]);
+            foreach ($items as $item) {
+                ShoppingItem::create(['shopping_list_id' => $list->id, 'name' => $this->t($item), 'department' => 'other', 'bought' => true, 'created_by' => $this->u['Sarah']->id]);
+            }
+            $list->forceFill(['archived_at' => now()->startOfDay()->subDays($daysAgo)])->save();
+        }
+        $private = ShoppingList::create(['name' => $this->t('Gift ideas for David'), 'icon' => 'gift', 'position' => count($lists), 'created_by' => $this->u['Sarah']->id]);
+        $private->shares()->firstOrCreate(['user_id' => $this->u['Sarah']->id], ['role' => 'owner']);
+        $private->setVisibility('private');
+        ShoppingItem::create(['shopping_list_id' => $private->id, 'name' => $this->t('Leather wallet'), 'quantity' => '1', 'department' => 'other', 'created_by' => $this->u['Sarah']->id]);
     }
 
     // ---- Spending ------------------------------------------------------------------------------------

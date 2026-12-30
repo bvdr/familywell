@@ -7,6 +7,21 @@
 
 return [
     'strings' => [
+        '1 bottle' => '1 Flasche',
+        '1 carton' => '1 Karton',
+        'Birthday candles' => 'Geburtstagskerzen',
+        'Allergy tablets' => 'Allergietabletten',
+        'Oat milk' => 'Hafermilch',
+        'Barista, unsweetened' => 'Barista, ungesüßt',
+        'Camping trip' => 'Campingausflug',
+        'Marshmallows' => 'Marshmallows',
+        'Firewood' => 'Feuerholz',
+        'Bug spray' => 'Mückenspray',
+        'Halloween' => 'Halloween',
+        'Pumpkins' => 'Kürbisse',
+        'Candy' => 'Süßigkeiten',
+        'Gift ideas for David' => 'Geschenkideen für David',
+        'Leather wallet' => 'Ledergeldbörse',
         // Family
         'The Millers' => 'Familie Weber',
         'Public demo household. Poke around, change anything: it resets every night.' => 'Öffentlicher Demo-Haushalt. Schau dich um und ändere, was du willst: Jede Nacht wird alles zurückgesetzt.',
