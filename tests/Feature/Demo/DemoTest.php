@@ -102,7 +102,7 @@ it('creates the flagged demo family with five members and every module filled', 
         ->and($count('vehicles_maintenance_schedules'))->toBe(10)
         ->and($count('vehicles_fuel_entries'))->toBe(8)
         ->and($count('vehicles_repairs'))->toBe(2)
-        ->and($count('tasks_lists'))->toBe(3)
+        ->and($count('tasks_lists'))->toBe(6)
         ->and($count('notes_notes'))->toBe(7)
         ->and($count('contacts_people'))->toBeGreaterThan(366);
 
