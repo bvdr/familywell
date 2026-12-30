@@ -13,7 +13,6 @@ use App\Support\Trash\Trash;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
-use Modules\Notifications\Notify;
 use Modules\Tasks\Task;
 use Modules\Tasks\TaskList;
 
@@ -30,30 +29,30 @@ class TaskData
         return $list && ($edit ? app(ShareAccess::class)->canEdit($user, $list) : app(ShareAccess::class)->canView($user, $list)) ? $list : null;
     }
 
-    /** A live list-task the user can see through its list. Project (listless) tasks are out of scope. */
+    /** A live to-do the user can see (change, with $edit): on a list, or on none. Project and event to-dos are out of scope. */
     public static function task(User $user, mixed $id, bool $edit = false): ?Task
     {
         $task = Task::with('list')->find((int) $id);
 
-        return $task && $task->list && self::list($user, $task->list->id, $edit) ? $task : null;
+        return $task && ($edit ? $task->editableBy($user) : ($task->standalone || ($task->list && self::list($user, $task->list->id)))) ? $task : null;
     }
 
-    /** Family member ids, for validating an assignee. */
     /**
-     * Add a task to a list the way every path does (MCP tasks_create_task, the Add sheet's "Just say it"): the task,
+     * Add a task to a list (null: to no list) the way every path does (MCP tasks_create_task, the Add sheet's "Just say it"): the task,
      * its extension fields from $args (important, recurrence...), a push to the list's people, the realtime refresh.
      * $data is already validated.
      */
-    public static function addTask(User $user, TaskList $list, array $data, array $args = []): Task
+    public static function addTask(User $user, ?TaskList $list, array $data, array $args = []): Task
     {
-        $task = $list->addTask($user, $data);
+        $task = TaskList::add($user, $list, $data);
         self::fireSaved($task, $user, $args);
-        Notify::toAccessOf($list, 'tasks', $user->id, 'New task', "{$user->name} added: {$task->title}", "/m/tasks/lists/{$list->id}");
+        $task->notifyPeople($user, 'New task', "{$user->name} added: {$task->title}");
         self::changed();
 
         return $task;
     }
 
+    /** Family member ids, for validating an assignee. */
     public static function memberIds(): array
     {
         return Family::findOrFail(CurrentFamily::id())->members()->pluck('users.id')->all();
@@ -83,7 +82,7 @@ class TaskData
             'done' => $t->done,
             'due_date' => $t->due_date?->toDateString(),
             'assigned_to' => $t->assignee ? ['id' => $t->assignee->id, 'name' => $t->assignee->name] : null,
-            'url' => self::url("/m/tasks/lists/{$t->task_list_id}"),
+            'url' => self::url($t->path()),
         ];
         if ($withSubtasks) {
             $out['subtasks'] = $t->subtasks->map(fn (Task $s) => self::taskPayload($s))->values()->all();

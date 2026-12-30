@@ -17,7 +17,7 @@ class CreateList extends Tool
 
     protected string $name = 'tasks_create_list';
 
-    protected string $description = 'Use this when the user wants a new to-do list. The list belongs to this person and is visible to the whole family.';
+    protected string $description = 'Use this when the user wants a new to-do list. The list belongs to this person and is visible to the whole family, unless the family\'s Tasks settings start new lists as private (the result\'s visibility says which).';
 
     protected string $title = 'Create to-do list';
 

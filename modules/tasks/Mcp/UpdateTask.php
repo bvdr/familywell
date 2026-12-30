@@ -62,12 +62,11 @@ class UpdateTask extends Tool
         TaskData::fireSaved($task, $user, $request->all()); // extension fields + Vehicles' "maintenance done"
 
         // Same pings as the web UI: a genuine (re)assignment, and a task newly completed.
-        $url = "/m/tasks/lists/{$task->task_list_id}";
         if (! empty($data['assigned_to']) && $data['assigned_to'] !== $before) {
-            Notify::push(User::whereKey($data['assigned_to'])->get(), 'tasks', $user->id, 'Assigned to you', "{$user->name} assigned you: {$task->title}", $url);
+            Notify::push(User::whereKey($data['assigned_to'])->get(), 'tasks', $user->id, 'Assigned to you', "{$user->name} assigned you: {$task->title}", $task->path());
         }
         if (($data['done'] ?? false) && ! $wasDone) {
-            Notify::toAccessOf($task->list, 'tasks', $user->id, 'Task done', "{$user->name} completed: {$task->title}", $url);
+            $task->notifyPeople($user, 'Task done', "{$user->name} completed: {$task->title}");
         }
         TaskData::changed();
 

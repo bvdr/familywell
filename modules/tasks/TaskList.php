@@ -24,9 +24,9 @@ class TaskList extends Model
 
     protected $table = 'tasks_lists';
 
-    protected $fillable = ['name', 'color', 'icon', 'archived_at', 'position', 'created_by', 'touched_at', 'touched_by'];
+    protected $fillable = ['name', 'color', 'icon', 'archived_at', 'position', 'created_by', 'touched_at', 'touched_by', 'sort', 'clean_after_days'];
 
-    protected $casts = ['archived_at' => 'datetime', 'touched_at' => 'datetime'];
+    protected $casts = ['archived_at' => 'datetime', 'touched_at' => 'datetime', 'clean_after_days' => 'integer'];
 
     // Every task in the list, sub-tasks included. FK is the conventional task_list_id (TaskList).
     public function tasks(): HasMany
@@ -70,7 +70,7 @@ class TaskList extends Model
      * The picker's second suggestion (design j6QDy4 T3b, "has 2 'filter' tasks"): the list, other than $exceptId,
      * with the most tasks sharing a word with $title. Words of 4+ letters; one query; null when nothing fits.
      *
-     * @return array{value: string, word: string, count: int}|null
+     * @return array{value: int, word: string, count: int}|null
      */
     public static function similarTo(User $user, string $title, ?int $exceptId): ?array
     {
@@ -87,7 +87,7 @@ class TaskList extends Model
             foreach ($words as $w) {
                 $n = $rows->filter(fn ($t) => str_contains(mb_strtolower($t->title), $w))->count();
                 if ($n && (! $best || $n > $best['count'])) {
-                    $best = ['value' => (string) $id, 'word' => $w, 'count' => $n];
+                    $best = ['value' => (int) $id, 'word' => $w, 'count' => $n];
                 }
             }
         }
@@ -97,7 +97,7 @@ class TaskList extends Model
 
     /**
      * Create a list owned by $user: the creator gets the `owner` share (manages visibility/roles), and the
-     * list defaults to `family` visibility. One place for the rule so the web UI and MCP tools agree.
+     * list starts with the family's "Who sees it" (Tasks settings). One place for the rule so the web UI and MCP tools agree.
      */
     public static function createFor(User $user, array $attrs, ?string $visibility = null): self
     {
@@ -105,12 +105,15 @@ class TaskList extends Model
             'name' => $attrs['name'],
             'color' => $attrs['color'] ?? 'green',
             'icon' => $attrs['icon'] ?? 'list',
+            'sort' => $attrs['sort'] ?? null,
+            'clean_after_days' => $attrs['clean_after_days'] ?? null,
             'created_by' => $user->id,
             'touched_at' => now(),
             'touched_by' => $user->id,
         ]);
         $list->shares()->create(['user_id' => $user->id, 'role' => 'owner']);
-        if ($visibility) {
+        $visibility ??= TaskSetting::current()->visibility;
+        if ($visibility !== 'family') { // family is what a list with no setting is
             $list->setVisibility($visibility);
         }
 
@@ -124,22 +127,27 @@ class TaskList extends Model
      */
     public function addTask(User $user, array $data): Task
     {
+        return self::add($user, $this, $data);
+    }
+
+    /** The same on a list, or on none ($list null: a standalone to-do). */
+    public static function add(User $user, ?self $list, array $data): Task
+    {
+        $home = $list ? ['task_list_id' => $list->id] : ['standalone' => true];
         $parentId = $data['parent_id'] ?? null;
         if ($parentId) {
-            $parent = $this->tasks()->findOrFail($parentId);
+            $parent = Task::where($home)->findOrFail($parentId);
             abort_if($parent->parent_id !== null, 422, 'Sub-tasks cannot have sub-tasks.');
         }
 
-        return $this->tasks()->create([
+        return Task::create($home + [
             'parent_id' => $parentId,
             'title' => $data['title'],
             'note' => $data['note'] ?? null,
             'due_date' => $data['due_date'] ?? null,
             'assigned_to' => $data['assigned_to'] ?? null,
-            'position' => (int) $this->tasks()->where('parent_id', $parentId)->max('position') + 1,
+            'position' => (int) Task::where($home)->where('parent_id', $parentId)->max('position') + 1,
             'created_by' => $user->id,
-            'touched_at' => now(),
-            'touched_by' => $user->id,
         ]);
     }
 }

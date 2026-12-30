@@ -19,7 +19,7 @@ use Modules\Tasks\Task;
  * to whoever starred it (the person who said "this matters"), and a flag from before we recorded that to the task's
  * creator. The card's grouping, the 3-open limit and lifting yours out of the agenda all use this one rule (OWNER).
  *
- * Scope: to-dos in a to-do list (task_list_id set), the same ones Home's agenda shows. Project tasks live on their
+ * Scope: the Tasks module's to-dos (on a list or on none), the same ones Home's agenda shows. Project tasks live on their
  * project page and aren't on Home's agenda either, so they're left out of the card and of the limit.
  */
 class ImportantCard
@@ -36,7 +36,7 @@ class ImportantCard
             ->join('important_todos_flags', 'important_todos_flags.task_id', '=', 'tasks_tasks.id')
             ->where('important_todos_flags.important', true)
             ->where('tasks_tasks.done', false)
-            ->whereNotNull('tasks_tasks.task_list_id')
+            ->where(fn ($q) => $q->where('tasks_tasks.standalone', true)->orWhereNotNull('tasks_tasks.task_list_id'))
             ->select('tasks_tasks.*')
             ->selectRaw(self::OWNER.' as owner_id');
     }
@@ -68,7 +68,7 @@ class ImportantCard
 
         // Only lists this person can see (the agenda's rule), and not archived ones (read-only, can't be ticked).
         $tasks = self::open()
-            ->whereHas('list', fn ($q) => $q->visibleTo($user->id)->whereNull('archived_at'))
+            ->visibleTo($user->id)->active()
             ->with('list:id,name')
             // Most urgent first: overdue and dated by day (oldest first), undated last, then oldest star first.
             ->orderByRaw('CASE WHEN tasks_tasks.due_date IS NULL THEN 1 ELSE 0 END')
@@ -85,8 +85,8 @@ class ImportantCard
         $row = fn (Task $t) => [
             'id' => $t->id,
             'title' => $t->title,
-            'list' => $t->list->name,
-            'href' => "/m/tasks/lists/{$t->task_list_id}",
+            'list' => $t->list?->name ?? '',
+            'href' => $t->path(),
             'dueDate' => $t->due_date?->toDateString(),
             'toggleUrl' => "/m/tasks/tasks/{$t->id}", // the agenda's tick endpoint (body {done: true})
             'owner' => ['id' => (int) $t->owner_id, 'name' => $names[$t->owner_id] ?? '?'],
@@ -108,8 +108,8 @@ class ImportantCard
      */
     public static function assertRoomFor(Task $task, User $actor): void
     {
-        if ($task->done || $task->task_list_id === null) {
-            return; // only open list to-dos count (see the class note)
+        if ($task->done || ($task->task_list_id === null && ! $task->standalone)) {
+            return; // only the Tasks module's open to-dos count (see the class note)
         }
         $ownerId = $task->assigned_to ?? $actor->id;
         $count = self::open()->where('tasks_tasks.id', '!=', $task->id)->whereRaw(self::OWNER.' = ?', [$ownerId])->count();

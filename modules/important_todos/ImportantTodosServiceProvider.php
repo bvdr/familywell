@@ -22,19 +22,26 @@ use Modules\Tasks\Task;
  * the same pattern the tasks module's DashboardItems closures use. Without the gate, the listeners
  * would run for families that never enabled the module, and would query `important_todos_flags` before
  * `modules:migrate` has created it (a family can't enable an un-installed module, so the gate is false
- * until then). PERF NOTE: `task.serialize` runs per task, so a production build would memoize the
- * enablement check + batch-load the family's flags once per request instead of a query per task.
+ * until then). `task.serialize` runs per task: `task.serializing` loads a whole page's flags first.
  */
 class ImportantTodosServiceProvider extends ServiceProvider
 {
     public function boot(Hooks $hooks): void
     {
         // DATA — add `important` to every task payload the tasks module serializes (top-level + subs).
+        // `task.serializing` (a page about to list many) reads the flags in one query; a lone task still asks for its own.
+        $hooks->listen('task.serializing', function (array $ids) {
+            if ($this->enabledHere()) {
+                request()->attributes->set('important_todos.flags', ImportantFlag::whereIn('task_id', $ids)->pluck('important', 'task_id')->all()
+                    + array_fill_keys($ids, false));
+            }
+        });
         $hooks->listen('task.serialize', function (array $payload, Task $task) {
             if (! $this->enabledHere()) {
                 return $payload;
             }
-            $payload['important'] = (bool) (ImportantFlag::where('task_id', $task->id)->value('important') ?? false);
+            $payload['important'] = (bool) (request()->attributes->get('important_todos.flags', [])[$task->id]
+                ?? ImportantFlag::where('task_id', $task->id)->value('important') ?? false);
 
             return $payload;
         });
