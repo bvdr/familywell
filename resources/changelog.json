@@ -1,5 +1,11 @@
 [
     {
+        "version": "1.17",
+        "date": "2026-12-30",
+        "items": [],
+        "fixes": ["Deleting your account works again: it no longer stops with an error when your family has an invitation or join link"]
+    },
+    {
         "version": "1.16",
         "date": "2026-12-16",
         "items": [],
