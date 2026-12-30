@@ -134,7 +134,7 @@ export default function Shopping({
                                 onClick={() => pick(x.key)}
                                 className={cn(
                                     'text-primary min-w-0 flex-1 truncate rounded-full px-2 text-[13px] font-medium tracking-[-0.1px]',
-                                    view === x.key && 'bg-surface-card font-semibold shadow-sm',
+                                    view === x.key && 'bg-surface-card font-semibold shadow-[0_3px_8px_#1211001f,0_1px_1px_#1211000a]',
                                 )}
                             >
                                 {x.label}

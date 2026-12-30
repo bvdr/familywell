@@ -297,8 +297,8 @@ export function EditListSheet({
             onOpenChange={(o) => !o && close()}
             title={t('shopping.edit_list')}
             compact
-            // This one is a white sheet with 46px rows and a slightly smaller button.
-            className="bg-surface-card max-md:[&>div:nth-child(4)]:bg-surface-card max-md:[--sheet-foot:30px] [&_h2]:tracking-[-0.6px] [&_input]:text-base [&_input]:font-medium [&_label]:gap-2 max-md:[&>div:nth-child(1)]:mt-2.5 max-md:[&>div:nth-child(2)]:my-[18px]"
+            // This one is a white sheet with 46px rows, softer labels and a slightly smaller button.
+            className="bg-surface-card max-md:[&>div:nth-child(4)]:bg-surface-card [&_label>span]:text-primary/90 [&_button>svg+span]:text-primary/90 max-md:[--sheet-foot:30px] [&_h2]:tracking-[-0.6px] [&_input]:text-base [&_input]:font-medium [&_label]:gap-2 max-md:[&>div:nth-child(1)]:mt-2.5 max-md:[&>div:nth-child(2)]:my-[18px]"
             footer={
                 <Cta className="h-[52px] text-base" onClick={close}>
                     {t('common.done')}

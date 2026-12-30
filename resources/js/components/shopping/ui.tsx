@@ -106,7 +106,7 @@ export function Sheet({ className, compact, ...props }: ComponentProps<typeof Re
             {...props}
             className={cn(
                 '[&_h2]:font-title [&_h2]:leading-9 [&_h2]:font-bold [&_h2]:tracking-[-0.8px]',
-                compact ? '[&_h2]:text-2xl' : '[&_h2]:text-[26px]',
+                compact ? '[&_h2]:relative [&_h2]:top-0.5 [&_h2]:text-2xl' : '[&_h2]:text-[26px]',
                 '[&_[aria-label=Close]]:bg-surface [&_[aria-label=Close]]:text-primary [&_[aria-label=Close]]:m-0 [&_[aria-label=Close]]:size-9',
                 '[&_[aria-label=Close]>svg]:size-[18px]',
                 // The tallest sheet stops at the same height in every drawing (71px from the top of an 830px page).

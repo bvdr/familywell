@@ -41,9 +41,7 @@ export default function ArchivedLists({ lists }: { lists: List[] }) {
                                             <Icon className="size-5" />
                                         </span>
                                         <span className="min-w-0">
-                                            <span className="text-primary block text-[17px] leading-[21px] font-bold tracking-[-0.2px] break-words">
-                                                {l.name}
-                                            </span>
+                                            <span className="text-primary block text-[17px] leading-[21px] font-bold break-words">{l.name}</span>
                                             <span className="text-muted-foreground mt-[3px] block truncate text-[13px] leading-4">
                                                 {t('shopping.n_items', { count: l.itemCount })} · {day(l.archivedAt)}
                                             </span>
