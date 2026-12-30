@@ -55,6 +55,7 @@ import { catColor, categoryMap, catLabel, defaultCategoryKey, type CategoryDef }
 import { compressImage, makeThumbnail } from '@/lib/compress-image';
 import { appLocale, useT, type TFn } from '@/lib/i18n';
 import { currencyOptions, money, selectAllOnFocus } from '@/lib/money';
+import { save } from '@/lib/save';
 import { type BreadcrumbItem } from '@/types';
 
 type Member = { id: number; name: string };
@@ -179,7 +180,6 @@ export default function Event({
     participants,
     transfers,
     mySummary,
-    familyId,
     share,
     guestShare,
     scanEnabled,
@@ -195,7 +195,6 @@ export default function Event({
     participants: Participant[];
     transfers: Transfer[];
     mySummary: MySummary;
-    familyId: number;
     share: ShareState;
     guestShare: GuestShareState;
     scanEnabled: boolean;
@@ -210,7 +209,6 @@ export default function Event({
     const defaultCategory = defaultCategoryKey(event.categories);
     const [tab, setTab] = useState<TabKey>('expenses');
     const [adding, setAdding] = useState(false);
-    useAddAction(() => setAdding(true));
     const [sharing, setSharing] = useState(false);
     const [guestSharing, setGuestSharing] = useState(false);
     // When set, the form is editing this spend id instead of creating a new one.
@@ -251,7 +249,7 @@ export default function Event({
     const fmt = (baseCents: number) => money(Math.round(baseCents * (event.rates[display] ?? 1)), display);
     const changeDisplay = (v: string) => {
         setDisplay(v); // optimistic: reflect the choice immediately
-        router.patch(route('spending.events.update', event.id), { display_currency: v }, { preserveScroll: true, preserveState: true });
+        void save('patch', route('spending.events.update', event.id), { display_currency: v });
     };
 
     // The list's lucide icon (shown left of the title). Optimistic like the title; null → Wallet default.
@@ -259,7 +257,7 @@ export default function Event({
     useEffect(() => setIcon(event.icon), [event.icon]);
     const changeIcon = (key: string | null) => {
         setIcon(key); // reflect the choice immediately
-        router.patch(route('spending.events.update', event.id), { icon: key }, { preserveScroll: true, preserveState: true });
+        void save('patch', route('spending.events.update', event.id), { icon: key });
     };
 
     // Inline title editing. `title` mirrors the server value (optimistic on save, re-synced on reload).
@@ -271,7 +269,12 @@ export default function Event({
         const name = title.trim();
         setEditingTitle(false);
         if (name && name !== event.name) {
-            router.patch(route('spending.events.update', event.id), { name }, { preserveScroll: true });
+            // The heading already shows `title`; save() (lib/save.ts) instead of router.patch so the rename doesn't
+            // run a full page visit (which reset this page's state and could be aborted by the next tap). If the
+            // server says no or there's no connection, put the confirmed name back: the reload won't change
+            // event.name, so the effect above wouldn't do it.
+            const before = event.name;
+            void save('patch', route('spending.events.update', event.id), { name }).then((r) => r !== 'ok' && setTitle(before));
         } else {
             setTitle(event.name); // ignore an empty or unchanged rename
         }
@@ -282,6 +285,12 @@ export default function Event({
     // Archive toggle: the menu label flips on tap, not after the round trip.
     const archivedOpt = useOptimistic<boolean>();
     const archived = archivedOpt.get(event.id, event.archived);
+    // The nav's "+" adds to this list, except when it's archived (read-only): then it falls back to the global sheet.
+    useAddAction(archived ? null : () => setAdding(true), { label: 'create.spending', icon: Wallet });
+    const toggleArchived = () => {
+        archivedOpt.set(event.id, !archived);
+        void save('patch', route('spending.events.update', event.id), { archived: !archived }).then(() => archivedOpt.clear(event.id));
+    };
     const monthlyOpt = useOptimistic<boolean>();
     const inMonthly = monthlyOpt.get(event.id, event.countInMonthly);
     // Mark-paid: the suggestion row disappears on tap (keyed from→to); the server re-derives balances.
@@ -347,36 +356,15 @@ export default function Event({
                         <Pencil className="size-4" /> {t('spending.rename_event')}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                        onSelect={() => {
-                            archivedOpt.set(event.id, !archived);
-                            router.patch(
-                                route('spending.events.update', event.id),
-                                { archived: !archived },
-                                {
-                                    preserveScroll: true,
-                                    preserveState: true,
-                                    onSuccess: () => archivedOpt.clear(event.id),
-                                    onError: () => archivedOpt.clear(event.id),
-                                },
-                            );
-                        }}
-                    >
+                    <DropdownMenuItem onSelect={toggleArchived}>
                         <Archive className="size-4" /> {t(archived ? 'spending.unarchive_event' : 'spending.archive_event')}
                     </DropdownMenuItem>
                     {/* List-level "count in monthly spending": expenses without their own override follow it. */}
                     <DropdownMenuItem
                         onSelect={() => {
                             monthlyOpt.set(event.id, !inMonthly);
-                            router.patch(
-                                route('spending.events.update', event.id),
-                                { count_in_monthly: !inMonthly },
-                                {
-                                    preserveScroll: true,
-                                    preserveState: true,
-                                    onSuccess: () => monthlyOpt.clear(event.id),
-                                    onError: () => monthlyOpt.clear(event.id),
-                                },
+                            void save('patch', route('spending.events.update', event.id), { count_in_monthly: !inMonthly }).then(() =>
+                                monthlyOpt.clear(event.id),
                             );
                         }}
                     >
@@ -388,14 +376,6 @@ export default function Event({
             </DropdownMenu>
         </>
     );
-
-    // Live sync: a change from anyone in the family reloads this page's data. Best-effort.
-    useEffect(() => {
-        const echo = window.Echo;
-        if (!echo) return;
-        echo.private(`family.${familyId}`).listen('.SpendingChanged', () => router.reload());
-        return () => echo.leave(`family.${familyId}`);
-    }, [familyId]);
 
     // Currency choices as Picker options: every supported currency for the expense form; the header display
     // switcher only offers the ones we have a rate for (a missing rate would show the base figure under the
@@ -537,6 +517,12 @@ export default function Event({
         setAdvancedOpen(false);
         setMoveTarget('');
         setMoveError(null);
+        // Opened from the Spending feed: go back there (fresh data, Expenses tab is its default) instead of
+        // leaving the user on a list they never asked to see. replace: the list page was only a host for the form.
+        if (fromFeed.current) {
+            fromFeed.current = false;
+            router.visit(route('spending.index'), { replace: true });
+        }
     };
 
     // addAnyway: the user confirmed the server's soft duplicate warning, so the re-post skips the check.
@@ -564,7 +550,9 @@ export default function Event({
         submit();
     };
 
+    // Archived lists are read-only (server: SpendEvent::assertWritable), so row taps don't open editors.
     const startEdit = (s: Spend) => {
+        if (archived) return;
         form.setData({
             amount: (s.amount / 100).toString(),
             currency: s.currency,
@@ -585,6 +573,18 @@ export default function Event({
         setEditing(s.id);
         setAdding(true);
     };
+
+    // Tapping an expense in the Spending feed links here with ?edit=<spend id>: open its editor straight away.
+    // ponytail: reuses this page's editor rather than duplicating the full edit form on the feed page.
+    const fromFeed = useRef(false);
+    useEffect(() => {
+        const id = Number(new URLSearchParams(window.location.search).get('edit'));
+        const s = spends.find((x) => x.id === id);
+        if (!s || archived) return;
+        fromFeed.current = true;
+        startEdit(s);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+    }, []);
 
     const startAdd = () => {
         form.reset();
@@ -664,11 +664,7 @@ export default function Event({
     const duplicate = (s: Spend) => router.post(route('spending.spends.duplicate', s.id), {}, { preserveScroll: true });
     const remove = (s: Spend) => {
         removedSpends.set(s.id, true); // hide the row now; server response reconciles totals/balances
-        router.delete(route('spending.spends.destroy', s.id), {
-            preserveScroll: true,
-            preserveState: true, // keep the override alive across the prop reload the delete triggers
-            onError: () => removedSpends.clear(s.id),
-        });
+        void save('delete', route('spending.spends.destroy', s.id)).then(() => removedSpends.clear(s.id));
     };
 
     // Settle-up records a payment between two participants (members or guests). Suggestion ids are
@@ -676,11 +672,9 @@ export default function Event({
     const markPaid = (s: Suggestion) => {
         const key = `${s.from.id}-${s.to.id}`;
         settledOpt.set(key, true); // hide the suggestion now; reappears only if the settle fails
-        router.post(
-            route('spending.settle', event.id),
-            // add_anyway: a suggestion is the outstanding balance, so it can't be the duplicate the check guards against.
-            { from_key: s.from.id, to_key: s.to.id, amount: s.amount, add_anyway: true },
-            { preserveScroll: true, preserveState: true, onSuccess: () => settledOpt.clear(key), onError: () => settledOpt.clear(key) },
+        // add_anyway: a suggestion is the outstanding balance, so it can't be the duplicate the check guards against.
+        void save('post', route('spending.settle', event.id), { from_key: s.from.id, to_key: s.to.id, amount: s.amount, add_anyway: true }).then(() =>
+            settledOpt.clear(key),
         );
     };
 
@@ -688,15 +682,8 @@ export default function Event({
     const canManageSettings = share?.canManage ?? false;
     const patchParticipant = (p: Participant, weight: number, coveredBy: string | null) => {
         participantOpt.set(p.key, { weight, coveredBy });
-        router.patch(
-            route('spending.participants.update', { event: event.id, key: p.key }),
-            { weight, covered_by: coveredBy ?? '' },
-            {
-                preserveScroll: true,
-                preserveState: true,
-                onSuccess: () => participantOpt.clear(p.key),
-                onError: () => participantOpt.clear(p.key),
-            },
+        void save('patch', route('spending.participants.update', { event: event.id, key: p.key }), { weight, covered_by: coveredBy ?? '' }).then(() =>
+            participantOpt.clear(p.key),
         );
     };
     const setWeight = (p: Participant, w: number) => patchParticipant(p, Math.max(1, w), p.coveredBy);
@@ -740,6 +727,7 @@ export default function Event({
         setRecording(true);
     };
     const startEditTransfer = (tr: Transfer) => {
+        if (archived) return;
         transferForm.clearErrors();
         transferForm.setData({ from_key: tr.fromKey, to_key: tr.toKey, amount: String(tr.amount / 100), note: tr.note ?? '', add_anyway: false });
         setEditingTransfer(tr.id);
@@ -769,11 +757,7 @@ export default function Event({
         if (!confirm(t('spending.confirm_delete_transfer'))) return;
         closeTransfer();
         removedTransfers.set(id, true);
-        router.delete(route('spending.transfers.destroy', id), {
-            preserveScroll: true,
-            preserveState: true,
-            onError: () => removedTransfers.clear(id),
-        });
+        void save('delete', route('spending.transfers.destroy', id)).then(() => removedTransfers.clear(id));
     };
 
     return (
@@ -1043,7 +1027,7 @@ export default function Event({
                                     <h2 className="text-muted-foreground text-xs font-semibold tracking-widest uppercase">
                                         {t('spending.transfers_between_you')}
                                     </h2>
-                                    {participants.length >= 2 && (
+                                    {participants.length >= 2 && !archived && (
                                         <button
                                             type="button"
                                             onClick={openRecord}
@@ -1056,7 +1040,7 @@ export default function Event({
                                 {visibleTransfers.length === 0 && (
                                     <div className="bg-surface-card text-muted-foreground rounded-xl border p-6 text-center text-sm">
                                         {t('spending.no_transfers_yet')}
-                                        {participants.length >= 2 && (
+                                        {participants.length >= 2 && !archived && (
                                             <button type="button" onClick={openRecord} className="text-primary ml-1 font-medium underline">
                                                 {t('spending.record_payment')}
                                             </button>
@@ -1174,9 +1158,11 @@ export default function Event({
                                                     <span className="text-primary font-medium">{s.to.name}</span>
                                                     <span className="text-primary ml-2 font-mono font-semibold tabular-nums">{fmt(s.amount)}</span>
                                                 </div>
-                                                <Button size="sm" variant="outline" onClick={() => markPaid(s)}>
-                                                    <Check className="size-4" /> {t('spending.mark_paid')}
-                                                </Button>
+                                                {!archived && (
+                                                    <Button size="sm" variant="outline" onClick={() => markPaid(s)}>
+                                                        <Check className="size-4" /> {t('spending.mark_paid')}
+                                                    </Button>
+                                                )}
                                             </div>
                                         ))}
                                     </section>
@@ -1304,7 +1290,20 @@ export default function Event({
                         )}
 
                         {/* EXPENSES — add / scan. Scan is only offered when the server has a Gemini key configured. */}
-                        {tab === 'expenses' && (
+                        {tab === 'expenses' && archived && (
+                            <div
+                                role="status"
+                                className="bg-surface-card flex flex-col gap-3 rounded-xl border p-4 text-sm sm:flex-row sm:items-center"
+                            >
+                                <span className="text-muted-foreground flex flex-1 items-center gap-2">
+                                    <Archive className="size-4 shrink-0" /> {t('spending.archived_notice')}
+                                </span>
+                                <Button variant="outline" size="sm" onClick={toggleArchived} className="shrink-0">
+                                    {t('spending.unarchive_event')}
+                                </Button>
+                            </div>
+                        )}
+                        {tab === 'expenses' && !archived && (
                             <div className="flex flex-col gap-2">
                                 {scanEnabled && (
                                     <>
@@ -1855,34 +1854,36 @@ export default function Event({
                                                             </div>
                                                         )}
                                                     </div>
-                                                    <DropdownMenu>
-                                                        <DropdownMenuTrigger asChild>
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="text-muted-foreground size-8"
-                                                                aria-label={t('spending.spend_actions_aria')}
-                                                                onClick={(e) => e.stopPropagation()}
-                                                            >
-                                                                <MoreVertical className="size-4" />
-                                                            </Button>
-                                                        </DropdownMenuTrigger>
-                                                        <DropdownMenuContent align="end">
-                                                            <DropdownMenuItem onClick={() => startEdit(s)}>
-                                                                <Pencil className="size-4" /> {t('common.edit')}
-                                                            </DropdownMenuItem>
-                                                            <DropdownMenuItem onClick={() => duplicate(s)}>
-                                                                <Copy className="size-4" /> {t('spending.duplicate')}
-                                                            </DropdownMenuItem>
-                                                            <DropdownMenuSeparator />
-                                                            <DropdownMenuItem
-                                                                className="text-destructive focus:text-destructive"
-                                                                onClick={() => remove(s)}
-                                                            >
-                                                                <Trash2 className="size-4" /> {t('common.delete')}
-                                                            </DropdownMenuItem>
-                                                        </DropdownMenuContent>
-                                                    </DropdownMenu>
+                                                    {!archived && (
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger asChild>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    className="text-muted-foreground size-8"
+                                                                    aria-label={t('spending.spend_actions_aria')}
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                >
+                                                                    <MoreVertical className="size-4" />
+                                                                </Button>
+                                                            </DropdownMenuTrigger>
+                                                            <DropdownMenuContent align="end">
+                                                                <DropdownMenuItem onClick={() => startEdit(s)}>
+                                                                    <Pencil className="size-4" /> {t('common.edit')}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem onClick={() => duplicate(s)}>
+                                                                    <Copy className="size-4" /> {t('spending.duplicate')}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    className="text-destructive focus:text-destructive"
+                                                                    onClick={() => remove(s)}
+                                                                >
+                                                                    <Trash2 className="size-4" /> {t('common.delete')}
+                                                                </DropdownMenuItem>
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    )}
                                                 </div>
                                             </div>
                                         ))}

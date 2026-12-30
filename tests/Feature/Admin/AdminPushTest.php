@@ -9,6 +9,11 @@ use Illuminate\Support\Facades\Notification;
 use NotificationChannels\WebPush\PushSubscription;
 
 use function Pest\Laravel\actingAs;
+use function Pest\Laravel\get;
+
+require_once __DIR__.'/helpers.php';
+
+require_once __DIR__.'/../Billing/helpers.php';
 
 // Pushes to the admin PWA (App\Support\AdminPush). adminApiToken() is in AdminApiTest, stripeOn() /
 // paidFamily() / signedWebhook() in Billing/PaywallTest.
@@ -64,19 +69,33 @@ it('pushes a new account to admin devices only, not to people who are no longer 
     adminDevice();
     adminDevice(User::factory()->create(['is_platform_admin' => false]), 'https://push.example/ex-admin');
 
-    $this->post('/register', ['name' => 'Ana Pop', 'email' => 'ana@example.com', 'password' => 'password', 'password_confirmation' => 'password']);
+    signInWithCode('ana@example.com');
 
+    // An email sign-up has no name yet (About you asks next), so the push names the address.
     $ana = User::query()->where('email', 'ana@example.com')->sole();
     expect(adminPushes())->toBe([[
-        'title' => 'New account', 'body' => 'Ana Pop (ana@example.com) signed up.', 'url' => "/users/{$ana->id}", 'endpoints' => ['https://push.example/admin-1'],
+        'title' => 'New account', 'body' => 'ana@example.com signed up.', 'url' => "/users/{$ana->id}", 'endpoints' => ['https://push.example/admin-1'],
     ]]);
 });
 
-it('sends nothing when no admin has a device', function () {
+it('says in the new account push where the person came from', function () {
     Notification::fake();
-    $this->post('/register', ['name' => 'Ana', 'email' => 'ana@example.com', 'password' => 'password', 'password_confirmation' => 'password']);
+    umamiOn();
+    adminDevice();
 
-    Notification::assertNothingSent();
+    get('/register?fw_src=reddit&fw_med=social&fw_cmp=launch')->assertOk();
+    signInWithCode('ana@example.com');
+
+    expect(array_column(adminPushes(), 'body'))->toBe([
+        'ana@example.com signed up. From reddit (social, launch).',
+    ]);
+});
+
+it('sends nothing when no admin has a device', function () {
+    signInWithCode('ana@example.com');
+
+    // Only the sign-in code went out.
+    Notification::assertSentTimes(AdminAlert::class, 0);
 });
 
 it('pushes a checkout once Stripe has opened it', function () {
@@ -111,5 +130,24 @@ it('pushes when a subscriber cancels, and again when the subscription ends', fun
     expect(collect(adminPushes())->map(fn ($p) => [$p['title'], $p['body']])->all())->toBe([
         ['Subscription canceled', "{$family->name} canceled, access ends Nov 16, 2026."],
         ['Subscription ended', "{$family->name}: now canceled."],
+    ]);
+});
+
+it('pushes a new subscriber once, whether the checkout redirect or the webhook sees it first', function () {
+    Notification::fake();
+    stripeOn();
+    adminDevice();
+    [, $family] = paidFamily();
+    $event = fn (string $status) => ['type' => 'customer.subscription.updated', 'data' => ['object' => [
+        'customer' => 'cus_1', 'status' => $status, 'metadata' => ['family_id' => (string) $family->id],
+        'items' => ['data' => [['price' => ['id' => 'price_y']]]],
+    ]]];
+
+    signedWebhook($event('incomplete'))->assertNoContent();
+    signedWebhook($event('active'))->assertNoContent();
+    signedWebhook($event('active'))->assertNoContent(); // renewal / resend: no second push
+
+    expect(collect(adminPushes())->map(fn ($p) => [$p['title'], $p['body'], $p['url']])->all())->toBe([
+        ['New subscriber', "{$family->name} subscribed (yearly).", "/families/{$family->id}"],
     ]);
 });

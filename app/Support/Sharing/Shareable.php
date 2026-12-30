@@ -43,6 +43,17 @@ trait Shareable
             ->orWhereHas('shares', fn (Builder $s) => $s->where('user_id', $userId)));
     }
 
+    /**
+     * Rows $userId may change: visible, minus the ones shared with them as a `viewer` (#412). `viewer` only ever
+     * comes from an explicit share row (the `family` default is `editor`), so excluding those rows is the whole
+     * rule; ShareAccess::canEdit is the same verdict per entity.
+     */
+    public function scopeEditableBy(Builder $query, int $userId): Builder
+    {
+        return $query->visibleTo($userId)
+            ->whereDoesntHave('shares', fn (Builder $s) => $s->where('user_id', $userId)->where('role', 'viewer'));
+    }
+
     public function visibility(): string
     {
         return $this->shareSetting?->visibility ?? 'family';

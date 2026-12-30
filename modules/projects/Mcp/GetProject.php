@@ -24,7 +24,9 @@ class GetProject extends Tool
 
     protected ?string $app = 'project';
 
-    protected string $description = 'One project with its details, tasks (each with sub-tasks and done state), blockers (dependencies), plus linked shopping lists (`shopping_lists`, needs shopping access), linked spending lists (`spend_lists`, needs spending access) and contacts (`contacts`, needs contacts access).';
+    protected string $description = 'Use this when the user asks about one project in detail. Returns its details, tasks (with sub-tasks and done state), blockers, and the linked shopping lists, spending lists and contacts this connection may read. Read-only.';
+
+    protected string $title = 'Get project';
 
     public function schema(JsonSchema $schema): array
     {
@@ -52,14 +54,14 @@ class GetProject extends Tool
     /**
      * Same linked lists the project page shows (bought/total progress), but only when this token may read
      * Shopping and the module is on: like spend_lists/contacts, a projects-only connection must not see
-     * another module's data through a project.
+     * another module's data through a project. visibleTo: nor another member's private list.
      */
     private function shoppingLists($project): array
     {
         if (! $this->user()->tokenCan('shopping:read') || ! app(ModuleRegistry::class)->isEnabled('shopping', (int) CurrentFamily::id())) {
             return [];
         }
-        $lists = ShoppingList::whereIn('id', $project->links()->where('linkable_type', 'shopping_list')->pluck('linkable_id'))
+        $lists = ShoppingList::visibleTo($this->user()->id)->whereIn('id', $project->links()->where('linkable_type', 'shopping_list')->pluck('linkable_id'))
             ->withCount(['items', 'items as bought_count' => fn ($q) => $q->where('bought', true)])->get();
 
         return ['shopping_lists' => $lists->map(fn (ShoppingList $l) => [

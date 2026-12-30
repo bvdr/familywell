@@ -38,7 +38,7 @@ class CalendarEvent extends Model
     protected $table = 'calendar_events';
 
     protected $fillable = [
-        'title', 'notes', 'icon', 'color', 'start_date', 'end_date', 'start_time', 'end_time',
+        'title', 'notes', 'icon', 'color', 'category', 'start_date', 'end_date', 'start_time', 'end_time',
         'repeat', 'repeat_interval', 'repeat_until', 'created_by',
     ];
 
@@ -46,7 +46,7 @@ class CalendarEvent extends Model
 
     protected $attributes = ['repeat' => 'none', 'repeat_interval' => 1];
 
-    public const COLUMNS = ['title', 'notes', 'icon', 'color', 'start_date', 'end_date', 'start_time', 'end_time', 'repeat', 'repeat_interval', 'repeat_until'];
+    public const COLUMNS = ['title', 'notes', 'icon', 'color', 'category', 'start_date', 'end_date', 'start_time', 'end_time', 'repeat', 'repeat_interval', 'repeat_until'];
 
     protected static function booted(): void
     {
@@ -69,6 +69,74 @@ class CalendarEvent extends Model
     public function links(): HasMany
     {
         return $this->hasMany(CalendarEventLink::class, 'event_id');
+    }
+
+    /** Marks on this event's days (by day index; see CalendarEventMark). Cascade-deleted with the event. */
+    public function marks(): HasMany
+    {
+        return $this->hasMany(CalendarEventMark::class, 'event_id')->orderBy('id');
+    }
+
+    public function dayNotes(): HasMany
+    {
+        return $this->hasMany(CalendarEventDayNote::class, 'event_id');
+    }
+
+    /** Only events longer than one day have days to mark and write on. */
+    public function isMultiDay(): bool
+    {
+        return $this->end_date->gt($this->start_date);
+    }
+
+    /**
+     * The occurrence of this event that covers $day (Y-m-d), as [start, end]; the stored dates when $day is null or
+     * falls in no occurrence. A repeating fast has one page, so a tap on next year's bar must open next year's days.
+     *
+     * @return array{0:string,1:string}
+     */
+    public function occurrenceAt(?string $day): array
+    {
+        $start = $this->start_date->toDateString();
+        $end = $this->end_date->toDateString();
+        if ($day) {
+            $first = $this->occurrenceStartsOn($day)[0] ?? null;
+            if ($first) {
+                return [$first, CarbonImmutable::parse($first)->addDays((int) $this->start_date->diffInDays($this->end_date))->toDateString()];
+            }
+        }
+
+        return [$start, $end];
+    }
+
+    /** Start dates of the occurrences covering $day (an event never overlaps itself, so 0 or 1). @return list<string> */
+    private function occurrenceStartsOn(string $day): array
+    {
+        return Occurrences::starts($this->start_date->toDateString(), $this->end_date->toDateString(), $this->repeat, $this->repeat_interval, $this->repeat_until?->toDateString(), $day, $day);
+    }
+
+    /** Whether $day (Y-m-d) lies inside some occurrence: the only dates a day note can belong to. */
+    public function coversDate(string $day): bool
+    {
+        return $this->occurrenceStartsOn($day) !== [];
+    }
+
+    /**
+     * Write, change or (blank body) remove the note on $date, a day inside an occurrence (callers check coversDate).
+     * Removing trashes it (30 days, CalendarTrash). The (event_id, date) unique index also counts trashed rows, so
+     * a new note on that day revives the trashed row instead of inserting a second one.
+     */
+    public function setDayNote(string $date, ?string $body): void
+    {
+        $body = trim((string) $body);
+        if ($body === '') {
+            $this->dayNotes()->where('date', $date)->first()?->delete();
+
+            return;
+        }
+        $note = $this->dayNotes()->withTrashed()->firstOrNew(['date' => $date]);
+        $note->body = $body;
+        $note->deleted_at = null;
+        $note->save();
     }
 
     /** @return list<int> */
@@ -145,6 +213,8 @@ class CalendarEvent extends Model
             'notes' => ['nullable', 'string', 'max:10000'],
             'icon' => ['nullable', 'string', 'max:40'],
             'color' => ['nullable', 'string', 'max:20'],
+            // A built-in or one this family added (CalendarCategory); the list is per family, so it is read at validation time.
+            'category' => ['nullable', Rule::in(CalendarCategory::slugs())],
             'start_date' => ['required', 'date_format:Y-m-d'],
             'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
             'start_time' => ['nullable', 'date_format:H:i', 'required_with:end_time'],
@@ -196,7 +266,7 @@ class CalendarEvent extends Model
     public function formValues(): array
     {
         return [
-            'title' => $this->title, 'notes' => $this->notes, 'icon' => $this->icon, 'color' => $this->color,
+            'title' => $this->title, 'notes' => $this->notes, 'icon' => $this->icon, 'color' => $this->color, 'category' => $this->category,
             'start_date' => $this->start_date->toDateString(), 'end_date' => $this->end_date->toDateString(),
             'start_time' => $this->start_time, 'end_time' => $this->end_time, 'repeat' => $this->repeat,
             'repeat_interval' => $this->repeat_interval, 'repeat_until' => $this->repeat_until?->toDateString(),
@@ -209,16 +279,34 @@ class CalendarEvent extends Model
         $event = static::create(self::onlyColumns($data) + ['created_by' => $user->id]);
         $event->shares()->create(['user_id' => $user->id, 'role' => 'owner']);
         $event->syncLinks($data);
+        // Push to everyone who can see it (the "Calendar changes" category), never the person who made it.
+        Notify::toAccessOf($event, 'calendar', $user->id, 'Calendar', "{$user->name} added {$event->title} on {$event->start_date->format('D j M')}", $event->url());
 
         return $event;
     }
 
-    /** Partial update: merge onto current values, validate the whole, save, sync links that were sent. */
-    public function applyUpdate(array $input): void
+    /**
+     * Partial update: merge onto current values, validate the whole, save, sync links that were sent. Shared by the
+     * web app and MCP, so this is where a change is announced: moved (date / time) or renamed, by $actor.
+     */
+    public function applyUpdate(array $input, ?User $actor = null): void
     {
         $data = self::validated(array_merge($this->formValues(), $input));
         $this->update(self::onlyColumns($data));
         $this->syncLinks(array_intersect_key($data, array_flip(array_keys($input))));
+
+        $moved = $this->wasChanged(['start_date', 'end_date', 'start_time', 'end_time']);
+        if ($actor && ($moved || $this->wasChanged('title'))) {
+            $when = $this->start_date->format('D j M').($this->start_time ? ' '.substr((string) $this->start_time, 0, 5) : '');
+            $body = $moved ? "{$actor->name} moved {$this->title} to {$when}" : "{$actor->name} updated {$this->title}";
+            Notify::toAccessOf($this, 'calendar', $actor->id, 'Calendar', $body, $this->url());
+        }
+    }
+
+    /** Where a push about this event opens. */
+    public function url(): string
+    {
+        return route('calendar.events.show', $this, false);
     }
 
     private static function onlyColumns(array $data): array
@@ -289,9 +377,16 @@ class CalendarEvent extends Model
     {
         $links = CalendarEventLink::whereIn('event_id', $events->pluck('id'))->whereIn('linkable_type', ['user', 'person'])
             ->orderBy('position')->get();
-        $family = Family::find(CurrentFamily::id());
-        $users = $family ? $family->members()->whereIn('users.id', $links->where('linkable_type', 'user')->pluck('linkable_id'))->pluck('name', 'users.id') : collect();
-        $persons = Person::whereIn('id', $links->where('linkable_type', 'person')->pluck('linkable_id'))->pluck('name', 'id');
+        // Skip a lookup with nothing to look up, and filter members by the pivot instead of loading the family row
+        // first: Home calls this on each visit, and those were 3 of its queries for usually-empty answers.
+        $userIds = $links->where('linkable_type', 'user')->pluck('linkable_id');
+        $personIds = $links->where('linkable_type', 'person')->pluck('linkable_id');
+        $users = $userIds->isEmpty() ? collect() : User::query()
+            ->join('family_user', 'family_user.user_id', '=', 'users.id')
+            ->where('family_user.family_id', CurrentFamily::id())
+            ->whereIn('users.id', $userIds)
+            ->pluck('users.name', 'users.id');
+        $persons = $personIds->isEmpty() ? collect() : Person::whereIn('id', $personIds)->pluck('name', 'id');
 
         $out = [];
         foreach ($links as $l) {
@@ -304,8 +399,21 @@ class CalendarEvent extends Model
         return $out;
     }
 
-    /** Occurrences of the events $userId may see, overlapping [from, to], as unified calendar items. */
-    public static function itemsFor(int $userId, string $from, string $to): array
+    /**
+     * Occurrences of the events $userId may see, overlapping [from, to], as unified calendar items.
+     *
+     * $openTodos opts in to the day-card extras (marks, a day's note, its open to-do count) on multi-day events:
+     * called with the date window those events' occurrences cover, it returns [eventId => [Y-m-d => open to-dos due
+     * that day]] (the calendar provider answers from the to-dos it already loaded when the window fits its range).
+     * Null (Home, MCP) skips them, and with them their queries.
+     *
+     * The window is wider than [from, to] on purpose: the timeline loads its strip in chunks and keeps one copy of each
+     * occurrence, the last one loaded, so every copy must carry the WHOLE occurrence's notes and to-dos. Clipped to the
+     * chunk, a 40-day fast loaded by a later chunk lost the note and "1 to-do" of a day the first chunk had (2026-11-11).
+     *
+     * @param  (Closure(string, string): array<int, array<string,int>>)|null  $openTodos
+     */
+    public static function itemsFor(int $userId, string $from, string $to, ?Closure $openTodos = null): array
     {
         if ($from > $to || CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > Occurrences::MAX_RANGE_DAYS) {
             throw new InvalidArgumentException('Range must be at most '.Occurrences::MAX_RANGE_DAYS.' days.');
@@ -315,21 +423,98 @@ class CalendarEvent extends Model
             ->where(fn ($q) => $q->where('repeat', '!=', 'none')->orWhereDate('end_date', '>=', $from))
             ->get();
         $people = self::peopleFor($events);
+        $multi = $openTodos === null ? collect() : $events->filter->isMultiDay();
+        $decor = [];
+        $todoCounts = [];
+        if ($multi->isNotEmpty()) {
+            // Any occurrence touching [from, to] lies within [from - longest span, to + longest span].
+            $longest = (int) $multi->max(fn (self $e) => $e->start_date->diffInDays($e->end_date));
+            $lo = CarbonImmutable::parse($from)->subDays($longest)->toDateString();
+            $hi = CarbonImmutable::parse($to)->addDays($longest)->toDateString();
+            $decor = self::dayDecor($multi, $lo, $hi);
+            $todoCounts = $openTodos($lo, $hi);
+        }
 
         $items = [];
         foreach ($events as $e) {
+            // Icon: the one picked, else a guess from the title, else the category's, else a plain calendar. Null
+            // in the column means "never picked", so the guess keeps following the title. Once per event, not per
+            // occurrence of a repeating one.
+            $icon = $e->icon ?: IconGuess::first($e->title) ?: (CalendarCategory::lookup($e->category)['icon'] ?? 'calendar');
             $days = (int) $e->start_date->diffInDays($e->end_date);
             $editable = self::editableBy($e, $userId);
+            // Right-click › Delete (design 04b D4) is offered only to whoever may delete it: the creator (CalendarController::destroy).
+            $deletable = ['deletable' => (int) $e->created_by === $userId];
             foreach (Occurrences::starts($e->start_date->toDateString(), $e->end_date->toDateString(), $e->repeat, $e->repeat_interval, $e->repeat_until?->toDateString(), $from, $to) as $start) {
                 $items[] = CalendarSources::item(
                     'event', $e->id, $e->title, $start, CarbonImmutable::parse($start)->addDays($days)->toDateString(),
-                    href: "/m/calendar/events/{$e->id}", icon: $e->icon ?: 'calendar', color: $e->color,
+                    href: "/m/calendar/events/{$e->id}", icon: $icon, color: $e->color, category: $e->category,
                     people: $people[$e->id] ?? [], startTime: $e->start_time, endTime: $e->end_time, editable: $editable,
-                );
+                    // An event with only to-dos (no marks, no notes) still says "1 to-do" on its day card.
+                    days: isset($decor[$e->id]) || isset($todoCounts[$e->id])
+                        ? self::occurrenceDays($decor[$e->id] ?? ['marks' => [], 'notes' => []], $start, $days, $todoCounts[$e->id] ?? [])
+                        : null,
+                ) + $deletable;
             }
         }
 
         return $items;
+    }
+
+    /**
+     * Marks and notes of the given multi-day events in 2 queries however many (marks: all of them, notes: only those
+     * dated inside the range), grouped by event. Events with neither are left out.
+     *
+     * @return array<int, array{marks: list<array>, notes: array<string,string>}>
+     */
+    private static function dayDecor($events, string $from, string $to): array
+    {
+        $ids = $events->pluck('id');
+        if ($ids->isEmpty()) {
+            return [];
+        }
+        $marks = CalendarEventMark::whereIn('event_id', $ids)->orderBy('id')->get()->groupBy('event_id');
+        $notes = CalendarEventDayNote::whereIn('event_id', $ids)->whereBetween('date', [$from, $to])->get()->groupBy('event_id');
+        $out = [];
+        foreach ($ids as $id) {
+            if ($marks->has($id) || $notes->has($id)) {
+                $out[$id] = [
+                    'marks' => ($marks[$id] ?? collect())->map->toPayload()->all(),
+                    'notes' => ($notes[$id] ?? collect())->pluck('body', 'date')->all(),
+                ];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * One occurrence's day data, keyed by day index from ITS start: the event's marks apply to every occurrence
+     * (that is what carrying them to next year means), notes and to-dos are about real dates so only the ones inside
+     * this occurrence count. Null when the occurrence has nothing, to keep the payload small.
+     *
+     * @param  array{marks: list<array>, notes: array<string,string>}  $decor
+     * @param  array<string,int>  $todosByDate
+     */
+    private static function occurrenceDays(array $decor, string $start, int $span, array $todosByDate): ?array
+    {
+        $first = CarbonImmutable::parse($start);
+        $idx = fn (string $date) => (int) $first->diffInDays(CarbonImmutable::parse($date), false);
+        $inside = fn (int $i) => $i >= 0 && $i <= $span;
+        $notes = [];
+        foreach ($decor['notes'] as $date => $body) {
+            if ($inside($i = $idx($date))) {
+                $notes[$i] = $body;
+            }
+        }
+        $todos = [];
+        foreach ($todosByDate as $date => $count) {
+            if ($inside($i = $idx($date))) {
+                $todos[$i] = $count;
+            }
+        }
+
+        return $decor['marks'] || $notes || $todos ? ['marks' => $decor['marks'], 'notes' => (object) $notes, 'todos' => (object) $todos] : null;
     }
 
     /**

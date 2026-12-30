@@ -3,6 +3,7 @@
 namespace Modules\Spending\Mcp;
 
 use App\Mcp\Tool;
+use App\Support\Tenancy\FamilyClock;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -17,11 +18,13 @@ class Summary extends Tool
 {
     protected string $module = 'spending';
 
-    protected string $name = 'spending_summary';
+    protected string $name = 'spending_get_summary';
 
     protected ?string $app = 'spending';
 
-    protected string $description = 'Total spent over a period (default: this month so far) across the lists this person can see, in one display currency, broken down by category and by shop. Expenses kept out of monthly spending (count_in_monthly false, e.g. a project budget) are not included.';
+    protected string $description = 'Use this when the user asks how much was spent over a period (default: this month so far). Returns the total across the lists this person can see in one display currency, broken down by category and by shop. Expenses kept out of monthly spending (e.g. a project budget) are not counted. Read-only.';
+
+    protected string $title = 'Get spending summary';
 
     public function schema(JsonSchema $schema): array
     {
@@ -34,8 +37,9 @@ class Summary extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $f = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date', 'after_or_equal:from']]);
-        $from = $f['from'] ?? now()->startOfMonth()->toDateString();
-        $to = $f['to'] ?? now()->toDateString();
+        // Defaults: this month to today on the family's calendar (FamilyClock).
+        $from = $f['from'] ?? FamilyClock::date()->startOfMonth()->toDateString();
+        $to = $f['to'] ?? FamilyClock::today();
 
         // Same conventions as the app's "this month" figure (MonthToDate): visible, non-archived lists, only
         // expenses that count in monthly spending, each list's frozen base amounts, rolled into the

@@ -1,21 +1,13 @@
 <?php
 
 use App\Models\Family;
-use App\Models\OAuthClient;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
+require_once __DIR__.'/helpers.php';
+
 // admin.familywell.org's read-only API. Every call: a token with `admin`, from the platform-admin client,
 // for a user who is a platform admin right now.
-
-function adminApiToken(?User $user = null): string
-{
-    $user ??= User::factory()->create(['name' => 'Bogdan', 'email' => 'boss@example.com', 'is_platform_admin' => true]);
-    $token = boardToken($user, adminClient(), OAuthClient::ADMIN_SCOPE)['access_token'];
-    auth()->forgetGuards();
-
-    return $token;
-}
 
 it('answers me', function () {
     $token = adminApiToken();
@@ -102,7 +94,7 @@ it('shows one user with families and roles', function () {
     $this->withToken($token)->getJson('/api/admin/users/999999')->assertNotFound()->assertExactJson(['error' => 'not_found']);
 });
 
-it('shows a user\'s analytics id and first touch on the detail only', function () {
+it('shows a user\'s analytics id and first touch on the detail, and only the source in the list', function () {
     $token = adminApiToken();
     $ana = User::factory()->create(['name' => 'Ana']);
     $touch = ['source' => 'reddit', 'medium' => 'social', 'campaign' => null, 'referrer' => null, 'landing_path' => '/register', 'at' => '2026-10-10T10:00:00Z'];
@@ -110,7 +102,8 @@ it('shows a user\'s analytics id and first touch on the detail only', function (
 
     $this->withToken($token)->getJson("/api/admin/users/{$ana->id}")->assertOk()
         ->assertJson(['analyticsId' => $ana->analytics_id, 'firstTouch' => $touch]);
-    expect($this->withToken($token)->getJson('/api/admin/users')->json('items.0'))->not->toHaveKeys(['analyticsId', 'firstTouch']);
+    expect($this->withToken($token)->getJson('/api/admin/users')->json('items.0'))->not->toHaveKeys(['analyticsId', 'firstTouch'])
+        ->toMatchArray(['name' => 'Ana', 'source' => 'reddit']);
 });
 
 it('lists and shows families with owner, members and the demo flag', function () {
@@ -129,6 +122,34 @@ it('lists and shows families with owner, members and the demo flag', function ()
     $detail = $this->withToken($token)->getJson("/api/admin/families/{$family->id}")->assertOk()->json();
     expect(collect($detail['members'])->pluck('role', 'name')->all())->toBe(['Ana' => 'admin', 'Rui' => 'member']);
     $this->withToken($token)->getJson('/api/admin/families/999999')->assertNotFound();
+});
+
+it('sorts on the server by a whitelisted column, blanks last, newest first otherwise', function () {
+    $token = adminApiToken(); // Bogdan, no first touch
+    User::factory()->create(['name' => 'cleo', 'created_at' => now()->subDays(3)])->forceFill(['first_touch' => ['source' => 'reddit']])->save();
+    User::factory()->create(['name' => 'Ana', 'created_at' => now()->subDays(2)])->forceFill(['first_touch' => ['source' => 'google']])->save();
+    $names = fn (string $qs) => collect($this->withToken($token)->getJson('/api/admin/users?'.$qs)->assertOk()->json('items'))->pluck('name')->all();
+
+    expect($names('sort=name&dir=asc'))->toBe(['Ana', 'Bogdan', 'cleo'])
+        ->and($names('sort=source&dir=asc'))->toBe(['Ana', 'cleo', 'Bogdan'])
+        ->and($names('sort=source&dir=desc'))->toBe(['cleo', 'Ana', 'Bogdan'])
+        ->and($names('sort=password&dir=asc'))->toBe(['Bogdan', 'Ana', 'cleo'])
+        ->and($names('sort[]=name'))->toBe(['Bogdan', 'Ana', 'cleo']);
+
+    $owner = User::factory()->create(['name' => 'Zed', 'email' => 'zed@example.com']);
+    Family::factory()->create(['name' => 'Paid', 'created_at' => now()->subDays(2)])->forceFill(['subscription_status' => 'active'])->save();
+    Family::factory()->create(['name' => 'Vip', 'owner_id' => $owner->id, 'created_at' => now()->subDays(3)])->forceFill(['access_override' => Family::LIFETIME])->save();
+    Family::factory()->create(['name' => 'Free', 'created_at' => now()->subDay()]);
+    $families = fn (string $qs) => collect($this->withToken($token)->getJson('/api/admin/families?'.$qs)->assertOk()->json('items'))->pluck('name')->all();
+
+    Family::where('name', 'Paid')->first()->members()->attach(User::factory()->create(['last_seen_at' => now()->subDays(5)]), ['role' => 'member']);
+    Family::where('name', 'Paid')->first()->members()->attach(User::factory()->create(['last_seen_at' => now()->subHour()]), ['role' => 'member']);
+    Family::where('name', 'Free')->first()->members()->attach(User::factory()->create(['last_seen_at' => now()->subDay()]), ['role' => 'member']);
+    $paid = collect($this->withToken($token)->getJson('/api/admin/families')->json('items'))->firstWhere('name', 'Paid');
+    expect(Carbon\Carbon::parse($paid['lastActiveAt'])->diffInMinutes(now()->subHour()))->toBeLessThan(1) // the newest member
+        ->and($families('sort=lastActive&dir=desc'))->toBe(['Paid', 'Free', 'Vip']) // never seen = last
+        ->and($families('sort=subscription&dir=desc'))->toBe(['Vip', 'Paid', 'Free'])
+        ->and($families('q=zed@'))->toBe(['Vip']);
 });
 
 it('pages by 50', function () {

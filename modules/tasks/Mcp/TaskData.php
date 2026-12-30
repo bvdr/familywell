@@ -13,31 +13,47 @@ use App\Support\Trash\Trash;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Modules\Notifications\Notify;
 use Modules\Tasks\Task;
 use Modules\Tasks\TaskList;
 
 // Shared lookups + payload shapes for the Tasks MCP tools. Access follows the web UI exactly: a list is
-// readable and editable by anyone with a role on it (ShareAccess::roleFor, same check TasksController
-// uses), only its creator may delete it, and the family scope comes from CurrentFamily.
+// readable by anyone with a role on it and editable by an editor or owner (ShareAccess::canView/canEdit,
+// as TasksController; a `viewer` share is read-only, #412), only its creator may delete it, and the family scope comes from CurrentFamily.
 class TaskData
 {
     /** A live list the user can see, or null (missing, other family, trashed, or private to others). */
-    public static function list(User $user, mixed $id): ?TaskList
+    public static function list(User $user, mixed $id, bool $edit = false): ?TaskList
     {
         $list = TaskList::find((int) $id);
 
-        return $list && app(ShareAccess::class)->roleFor($user, $list) !== null ? $list : null;
+        return $list && ($edit ? app(ShareAccess::class)->canEdit($user, $list) : app(ShareAccess::class)->canView($user, $list)) ? $list : null;
     }
 
     /** A live list-task the user can see through its list. Project (listless) tasks are out of scope. */
-    public static function task(User $user, mixed $id): ?Task
+    public static function task(User $user, mixed $id, bool $edit = false): ?Task
     {
         $task = Task::with('list')->find((int) $id);
 
-        return $task && $task->list && self::list($user, $task->list->id) ? $task : null;
+        return $task && $task->list && self::list($user, $task->list->id, $edit) ? $task : null;
     }
 
     /** Family member ids, for validating an assignee. */
+    /**
+     * Add a task to a list the way every path does (MCP tasks_create_task, the Add sheet's "Just say it"): the task,
+     * its extension fields from $args (important, recurrence...), a push to the list's people, the realtime refresh.
+     * $data is already validated.
+     */
+    public static function addTask(User $user, TaskList $list, array $data, array $args = []): Task
+    {
+        $task = $list->addTask($user, $data);
+        self::fireSaved($task, $user, $args);
+        Notify::toAccessOf($list, 'tasks', $user->id, 'New task', "{$user->name} added: {$task->title}", "/m/tasks/lists/{$list->id}");
+        self::changed();
+
+        return $task;
+    }
+
     public static function memberIds(): array
     {
         return Family::findOrFail(CurrentFamily::id())->members()->pluck('users.id')->all();

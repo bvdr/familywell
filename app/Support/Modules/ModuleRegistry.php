@@ -2,10 +2,14 @@
 
 namespace App\Support\Modules;
 
+use App\Models\Family;
 use Illuminate\Support\Facades\DB;
 
 class ModuleRegistry
 {
+    /** @var list<string>|null module ids marked "preview" in module.json, see enabledIds(). A singleton, so once per process. */
+    private ?array $previewIds = null;
+
     public function __construct(protected string $modulesPath) {}
 
     public function discover(): array
@@ -60,6 +64,34 @@ class ModuleRegistry
             $bag->set($key, DB::table('family_modules')
                 ->where(['family_id' => $familyId, 'enabled' => true])
                 ->pluck('module_id')->all());
+        }
+
+        // A module still in preview ("preview": true in module.json) is off for everyone not opted in to it, so its
+        // nav link, routes (EnsureModuleEnabled) and hooks all stay hidden through this one check. Read after the
+        // memo, since the person can differ per request while the family's set doesn't.
+        // ponytail: in console there's no person, so a preview module is off for scheduled commands too; fine while
+        // it's a preview, give it a family-level switch if one ever needs jobs before release.
+        // The list is read once per process: module.json files only change on deploy, which restarts it.
+        $preview = $this->previewIds ??= array_keys(array_filter($this->discover(), fn (ModuleManifest $m) => $m->preview));
+
+        $ids = $preview === [] ? $bag->get($key) : array_values(array_filter($bag->get($key), fn ($id) => ! in_array($id, $preview, true) || Preview::on($id)));
+
+        // A teen sees their lists, tasks and calendar only (the onboarding's "What each role can do"). Filtered here,
+        // per person like previews, so the nav, the module routes (EnsureModuleEnabled), hooks and MCP all agree.
+        return $this->isTeen($familyId) ? array_values(array_intersect($ids, Family::TEEN_MODULES)) : $ids;
+    }
+
+    /** Is this request's person a teen in the family? One small query per family per request, memoized like above. */
+    private function isTeen(int $familyId): bool
+    {
+        $userId = app('request')->user()?->id;
+        if (! $userId) {
+            return false;
+        }
+        $bag = app('request')->attributes;
+        $key = "family.teen.{$familyId}.{$userId}";
+        if (! $bag->has($key)) {
+            $bag->set($key, DB::table('family_user')->where(['family_id' => $familyId, 'user_id' => $userId])->value('role') === 'teen');
         }
 
         return $bag->get($key);

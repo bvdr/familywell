@@ -13,18 +13,18 @@ use Modules\Recipes\RecipeScale;
 use Modules\Shopping\ShoppingList;
 
 // Shared lookups + payload shapes for the Recipes MCP tools. Access follows the web UI: anyone with a
-// role on a recipe (ShareAccess, family visibility by default) can read and edit it, only its creator
+// role on a recipe (ShareAccess, family visibility by default) can read it, an editor or owner edits it (#412), only its creator
 // deletes it, and the family scope comes from CurrentFamily.
 class RecipeData
 {
     /** Image types a recipe photo may be (no HEIC: browsers, and so the widget, can't show it). */
     public const PHOTO_TYPES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
 
-    public static function recipe(User $user, mixed $id): ?Recipe
+    public static function recipe(User $user, mixed $id, bool $edit = false): ?Recipe
     {
         $recipe = Recipe::find((int) $id);
 
-        return $recipe && app(ShareAccess::class)->roleFor($user, $recipe) !== null ? $recipe : null;
+        return $recipe && ($edit ? app(ShareAccess::class)->canEdit($user, $recipe) : app(ShareAccess::class)->canView($user, $recipe)) ? $recipe : null;
     }
 
     /** Short shape for lists. Photos are signed URLs: the widget's sandbox has no Familywell session. */
@@ -67,15 +67,15 @@ class RecipeData
     public static function fieldSchema(JsonSchema $schema): array
     {
         return [
-            'title' => $schema->string(),
-            'description' => $schema->string()->nullable(),
+            'title' => $schema->string()->description('Recipe title, e.g. "Leek and potato soup".'),
+            'description' => $schema->string()->description('Short description; null clears it.')->nullable(),
             'servings' => $schema->integer()->nullable()->description('How many people the amounts are for.'),
             'yield_amount' => $schema->number()->nullable()->description('Total amount the recipe makes, e.g. 1200 (with yield_unit "g"). Lets the person scale by "I want 800 g".'),
             'yield_unit' => $schema->string()->nullable()->description('Unit of yield_amount: g, kg, ml, l, pcs...'),
-            'prep_minutes' => $schema->integer()->nullable(),
-            'cook_minutes' => $schema->integer()->nullable(),
+            'prep_minutes' => $schema->integer()->description('Preparation time in minutes; null clears it.')->nullable(),
+            'cook_minutes' => $schema->integer()->description('Cooking time in minutes; null clears it.')->nullable(),
             'ingredients' => $schema->array()->items($schema->object([
-                'name' => $schema->string()->required(),
+                'name' => $schema->string()->description('Ingredient name, e.g. "flour".')->required(),
                 'qty' => $schema->number()->nullable()->description('Omit/null for "to taste".'),
                 'unit' => $schema->string()->nullable()->description('g, kg, ml, l, tsp, tbsp, cup, pcs, pinch, clove... (metric units and spoons convert when scaling).'),
                 'group' => $schema->string()->nullable()->description('Section, e.g. "Dough", "Filling".'),
@@ -85,7 +85,7 @@ class RecipeData
             'steps' => $schema->array()->items($schema->string())->description('The method, one entry per step, in order (replaces the existing steps).'),
             'tags' => $schema->array()->items($schema->string())->description('e.g. ["dessert", "vegetarian"].'),
             'source_url' => $schema->string()->nullable()->description('Where the recipe came from.'),
-            'notes' => $schema->string()->nullable(),
+            'notes' => $schema->string()->description('Free-text notes; null clears them.')->nullable(),
         ];
     }
 
@@ -175,7 +175,7 @@ class RecipeData
             return null;
         }
 
-        return ShoppingList::query()->visibleTo($user->id)->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])
+        return ShoppingList::query()->editableBy($user->id)->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])
             ->map(fn ($l) => ['id' => $l->id, 'name' => $l->name])->values()->all();
     }
 

@@ -20,7 +20,7 @@ class NotesTrash implements TrashSource
     public static function restore(User $user, string $type, int $id): ?string
     {
         $note = $type === 'note' ? Note::onlyTrashed()->find($id) : null;
-        if (! $note || app(ShareAccess::class)->roleFor($user, $note) === null) {
+        if (! $note || ! app(ShareAccess::class)->canEdit($user, $note)) {
             return null;
         }
         $note->restore();

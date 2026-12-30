@@ -1,7 +1,22 @@
-import { useAddAction } from '@/lib/add-action';
+import { useAddActions } from '@/lib/add-action';
 import { openNewOnArrival } from '@/lib/create-intent';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Archive, Banknote, Camera, ChartLine, ChevronRight, Loader2, Plus, RotateCcw, Settings, Store, Tag, User, Wallet } from 'lucide-react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import {
+    Archive,
+    Banknote,
+    Camera,
+    ChartLine,
+    ChevronRight,
+    ListPlus,
+    Loader2,
+    Plus,
+    RotateCcw,
+    Settings,
+    Store,
+    Tag,
+    User,
+    Wallet,
+} from 'lucide-react';
 import { FormEventHandler, useRef, useState } from 'react';
 
 import { useCategorySuggest } from '@/hooks/use-category-suggest';
@@ -27,6 +42,7 @@ import { catColor, catIconName, catLabel, categoryMap, defaultCategoryKey, type 
 import { groupByDateBucket, localToday } from '@/lib/date-groups';
 import { useLocale, useT } from '@/lib/i18n';
 import { currencyOptions, money } from '@/lib/money';
+import { save } from '@/lib/save';
 import { type BreadcrumbItem } from '@/types';
 
 type Member = { id: number; name: string };
@@ -57,7 +73,8 @@ type Expense = {
     inMonthly: boolean; // false => kept out of the monthly figures (row shows a "not in monthly" marker)
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The family's day (FamilyClock). It used to be the UTC day: just after midnight in Romania, that's still yesterday.
+const today = () => localToday();
 // Select the whole value when the amount input gains focus, so a tap-and-type overwrites it.
 const selectAllOnFocus = (e: React.FocusEvent<HTMLInputElement>) => e.target.select();
 
@@ -133,11 +150,20 @@ export default function Events({
     // expense-first; lists are the secondary way in.
     const [view, setView] = useState<'expenses' | 'lists'>('expenses');
 
-    // The "+" (mobile nav + desktop header, and ?new=1 from the global quick-add) ADDS AN EXPENSE. Creating
-    // a list is reachable from the Lists tab only.
+    // The desktop header's add and ?new=1 from the global quick-add ADD AN EXPENSE. The mobile "+" offers both an
+    // expense and a list, the current tab's first (the user, 2026-11-10), so on Lists it starts a list.
     const [adding, setAdding] = useState(openNewOnArrival);
     const [creating, setCreating] = useState(false);
-    useAddAction(() => setAdding(true));
+    const addExpense = { label: 'create.spending', icon: Wallet, run: () => setAdding(true) };
+    const addList = {
+        label: 'create.spending_list',
+        icon: ListPlus,
+        run: () => {
+            setView('lists'); // the new-list form lives on the Lists tab
+            setCreating(true);
+        },
+    };
+    useAddActions(view === 'lists' ? [addList, addExpense] : [addExpense, addList]);
     const amountRef = useRef<HTMLInputElement>(null);
 
     // Lists the viewer may add spends to; the picker offers these plus the "Others" default (value '').
@@ -530,7 +556,7 @@ export default function Events({
                 </ResponsiveModal>
 
                 {/* EXPENSES — flat feed of every spend across the visible lists, newest first. Rows follow the
-                    analytics drill-down style; tapping one opens its list (where it can be edited). */}
+                    analytics drill-down style; tapping one opens its edit form (event.tsx reads ?edit=<spend id>). */}
                 {view === 'expenses' &&
                     (expenses.length === 0 ? (
                         <div className="text-muted-foreground flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
@@ -547,7 +573,7 @@ export default function Events({
                                             {group.items.map((e) => (
                                                 <li key={e.id}>
                                                     <Link
-                                                        href={route('spending.show', e.list_id)}
+                                                        href={route('spending.show', { event: e.list_id, edit: e.id })}
                                                         className="hover:bg-surface active:bg-surface -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors"
                                                     >
                                                         <div className="flex min-w-0 items-center gap-2.5">
@@ -690,15 +716,8 @@ export default function Events({
                                             type="button"
                                             onClick={() => {
                                                 archivedOpt.set(ev.id, false);
-                                                router.patch(
-                                                    route('spending.events.update', ev.id),
-                                                    { archived: false },
-                                                    {
-                                                        preserveScroll: true,
-                                                        preserveState: true,
-                                                        onSuccess: () => archivedOpt.clear(ev.id),
-                                                        onError: () => archivedOpt.clear(ev.id),
-                                                    },
+                                                void save('patch', route('spending.events.update', ev.id), { archived: false }).then(() =>
+                                                    archivedOpt.clear(ev.id),
                                                 );
                                             }}
                                             aria-label={t('spending.restore_event')}

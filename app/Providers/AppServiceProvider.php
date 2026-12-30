@@ -8,10 +8,13 @@ use App\Mcp\Tools\GetToday;
 use App\Models\Family;
 use App\Models\OAuthClient;
 use App\Models\User;
+use App\Support\Mcp\ClientRepository as McpClientRepository;
+use App\Support\Mcp\McpRegistrar;
 use App\Support\Mcp\McpTools;
 use App\Support\Mcp\ScopeRepository;
 use App\Support\Modules\Hooks;
 use App\Support\Modules\ModuleRegistry;
+use App\Support\Tenancy\FamilyClock;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Http\Request;
@@ -19,8 +22,10 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Inertia\Inertia;
+use Laravel\Mcp\Server\Registrar;
 use Laravel\Passport\Bridge\ScopeRepository as PassportScopeRepository;
 use Laravel\Passport\Client;
+use Laravel\Passport\ClientRepository as PassportClientRepository;
 use Laravel\Passport\Passport;
 
 class AppServiceProvider extends ServiceProvider
@@ -35,6 +40,9 @@ class AppServiceProvider extends ServiceProvider
         });
 
         $this->app->singleton(Hooks::class);
+        // Scoped, not singleton: Octane and the queue worker flush it between requests/jobs, so a memoized zone
+        // never leaks into the next request (see FamilyClock).
+        $this->app->scoped(FamilyClock::class);
 
         // MCP / OAuth. We register Passport's routes ourselves (routes/mcp.php) to swap in our consent
         // controllers and leave out the JSON client/token API. Passport resolves the scope repository from
@@ -42,11 +50,15 @@ class AppServiceProvider extends ServiceProvider
         // `family:<id>` scope (see App\Support\Mcp\ScopeRepository). A plain binding, Octane-safe.
         Passport::ignoreRoutes();
         $this->app->bind(PassportScopeRepository::class, ScopeRepository::class);
+        // Non-UUID client ids are "unknown client" (OAuth invalid_client), not a Postgres error (App\Support\Mcp\ClientRepository).
+        $this->app->singleton(PassportClientRepository::class, McpClientRepository::class);
         // Passport gives its own AuthorizationController the session guard contextually; our subclass
         // (always-show-consent) needs the same binding.
         $this->app->when(AuthorizeController::class)
             ->needs(StatefulGuard::class)
             ->give(fn () => Auth::guard(config('passport.guard')));
+        // Adds bearer_methods_supported to the protected-resource discovery document (see McpRegistrar).
+        $this->app->singleton(Registrar::class, McpRegistrar::class);
     }
 
     /**

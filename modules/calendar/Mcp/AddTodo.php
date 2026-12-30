@@ -22,14 +22,16 @@ class AddTodo extends Tool
 
     protected string $name = 'calendar_add_todo';
 
-    protected string $description = 'Add a to-do inside a calendar event (e.g. "book hotel" on a trip). Use calendar_update_todo to tick or edit it later.';
+    protected string $description = 'Use this when the user wants a to-do attached to a calendar event, e.g. "book hotel" for a trip. Optionally a sub-task of one of the event\'s to-dos, with a due date and an assignee. For one day of a multi-day event (e.g. "buy fish on day 3"), set due_date to that day: that makes it the day\'s to-do. Do not use for a stand-alone to-do (that is tasks_create_task).';
+
+    protected string $title = 'Add to-do to event';
 
     public function schema(JsonSchema $schema): array
     {
         return [
-            'event_id' => $schema->integer()->required(),
-            'title' => $schema->string()->required(),
-            'due_date' => $schema->string()->description('Y-m-d'),
+            'event_id' => $schema->integer()->description('Calendar event id, from calendar_list_entries or calendar_get_event.')->required(),
+            'title' => $schema->string()->description('What needs doing, e.g. "Book hotel".')->required(),
+            'due_date' => $schema->string()->description('Y-m-d; a date inside the event makes it that day\'s to-do.'),
             'assigned_to' => $schema->integer()->description('Family member user id.'),
             'parent_id' => $schema->integer()->description('Make it a sub-task of one of the event\'s to-dos.'),
         ];

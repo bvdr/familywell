@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Support\Translations;
 use Illuminate\Support\Arr;
+use Modules\Spending\SpendCategory;
 
 use function Pest\Laravel\actingAs;
 
@@ -29,7 +30,7 @@ it('translates every English key in every locale', function () {
 
 it('lists locale options', function () {
     $codes = collect(Translations::options())->pluck('code');
-    expect($codes)->toContain('en')->toContain('ro')->toContain('de');
+    expect($codes)->toContain('en')->toContain('ro')->toContain('de')->toContain('fr')->toContain('nl')->toContain('sv')->toContain('nb')->toContain('pt')->toContain('es');
 });
 
 it('saves the user locale and applies it to the shared translations', function () {
@@ -57,3 +58,56 @@ it('picks the plural form for the count and the language', function () {
         ->and(Translations::choice('vehicles.repairs_count', 5, 'ro'))->toBe('5 reparații')
         ->and(Translations::choice('vehicles.repairs_count', 21, 'ro'))->toBe('21 de reparații');
 });
+
+// Guests (login / sign-up) get the browser's language, so the welcome is in their own language.
+it('shows guests the page in their browser language, English when unsupported', function () {
+    $this->get('/login', ['Accept-Language' => 'de-AT,de;q=0.9,en;q=0.8'])
+        ->assertInertia(fn ($page) => $page->where('locale', 'de'));
+    $this->get('/login', ['Accept-Language' => 'ja-JP,ja;q=0.9'])
+        ->assertInertia(fn ($page) => $page->where('locale', 'en'));
+    $this->get('/login')->assertInertia(fn ($page) => $page->where('locale', 'en'));
+});
+
+it('saves the sign-up page language as the new account locale', function () {
+    signInWithCode('ana@example.com', ['Accept-Language' => 'ro-RO,ro;q=0.9'])->assertRedirect();
+
+    expect(User::where('email', 'ana@example.com')->value('locale'))->toBe('ro');
+});
+
+it('keeps a chosen locale over the browser language', function () {
+    $user = User::factory()->create(['locale' => 'en']);
+    actingAs($user)->get('/settings/language', ['Accept-Language' => 'de'])
+        ->assertInertia(fn ($page) => $page->where('locale', 'en'));
+});
+
+it('greets a Norwegian browser in Bokmål, whichever code it sends', function (string $header) {
+    $this->get('/login', ['Accept-Language' => $header])->assertInertia(fn ($page) => $page->where('locale', 'nb'));
+})->with(['nb-NO,nb;q=0.9', 'no', 'nn-NO,nn;q=0.9']);
+
+it('greets a Swedish browser in Swedish', function () {
+    $this->get('/login', ['Accept-Language' => 'sv-SE,sv;q=0.9,en;q=0.5'])->assertInertia(fn ($page) => $page->where('locale', 'sv'));
+});
+
+it('greets a Brazilian browser in Brazilian Portuguese', function () {
+    $this->get('/login', ['Accept-Language' => 'pt-BR,pt;q=0.9,en;q=0.5'])->assertInertia(fn ($page) => $page->where('locale', 'pt'));
+});
+
+// Default spending categories are stored with English names but displayed through
+// spending.category_<key> (lib/categories.ts catLabel), so each needs a key in every locale.
+it('has a label for every default spending category in every locale', function () {
+    foreach (array_keys(Translations::LOCALES) as $locale) {
+        foreach (SpendCategory::DEFAULTS as $cat) {
+            expect(Translations::get('spending.category_'.$cat['key'], $locale))->not->toStartWith('spending.');
+        }
+    }
+    expect(Translations::get('spending.others_list', 'de'))->toBe('Sonstiges');
+});
+
+it('shows recipe units in the viewer language', function () {
+    expect(Translations::get('recipes.unit_pcs', 'de'))->toBe('Stk')
+        ->and(Translations::get('recipes.unit_tbsp', 'de'))->toBe('EL');
+});
+
+it('greets a Spanish browser in Spanish, from Spain or Latin America', function (string $header) {
+    $this->get('/login', ['Accept-Language' => $header])->assertInertia(fn ($page) => $page->where('locale', 'es'));
+})->with(['es-ES,es;q=0.9', 'es-MX,es;q=0.9,en;q=0.5', 'es-419']);

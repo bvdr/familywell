@@ -8,15 +8,15 @@ use App\Support\Trash\Trash;
 use Modules\Notes\Note;
 
 // Shared lookups + payload shapes for the Notes MCP tools. Access follows the web UI: anyone with a role
-// on a note may read and edit it (ShareAccess::roleFor, as NotesController does), only its creator may
+// on a note may read it, an editor or owner may change it (ShareAccess::canView/canEdit, as NotesController; #412), only its creator may
 // delete it. Folders are family-wide.
 class NoteData
 {
-    public static function note(User $user, mixed $id): ?Note
+    public static function note(User $user, mixed $id, bool $edit = false): ?Note
     {
         $note = Note::with('folder')->find((int) $id);
 
-        return $note && app(ShareAccess::class)->roleFor($user, $note) !== null ? $note : null;
+        return $note && ($edit ? app(ShareAccess::class)->canEdit($user, $note) : app(ShareAccess::class)->canView($user, $note)) ? $note : null;
     }
 
     public static function payload(Note $n, bool $withBody = true): array

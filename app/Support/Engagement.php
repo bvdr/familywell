@@ -11,9 +11,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Which modules a family has actually used: the first time someone added an item in each. Drives the
- * paywall (Billing::hasAccess: unpaid families keep access until MODULES_NEEDED modules, and the grace
- * period) and the admin's per-family progress bar.
+ * Which modules a family has actually used: the first time someone added an item in each. Drives the admin's
+ * per-family progress bar. (It used to gate the paywall too; since 2026-11-04 the 5-day trial does, Billing::paywallDue.)
  *
  * A module joins with ONE line in its service provider, naming the model that counts as "adding an item":
  *   Engagement::track('shopping', ShoppingItem::class);
@@ -28,11 +27,28 @@ final class Engagement
     /** @var array<string, class-string<Model>> module id => the model whose creation counts */
     private static array $tracked = [];
 
+    /**
+     * module id => the model whose creation counts. Also what the Add sheet ranks by ("most used, last 30 days").
+     *
+     * @return array<string, class-string<Model>>
+     */
+    public static function tracked(): array
+    {
+        return self::$tracked;
+    }
+
     /** @param class-string<Model> $model a family-scoped model (has family_id) */
     public static function track(string $module, string $model): void
     {
         self::$tracked[$module] = $model;
-        $model::created(fn (Model $item) => self::record((int) $item->family_id, $module));
+        $model::created(function (Model $item) use ($module) {
+            self::record((int) $item->family_id, $module);
+            // What people actually do in the app, in their own Umami visit (docs/analytics.md). The module is
+            // in the event NAME (added_shopping), not only in data, because the admin's per-person timeline
+            // shows names only. Queued for the browser, so it no-ops where there's no session (MCP, which
+            // assistant_tool already covers; console; seeders) and without Umami configured.
+            Analytics::queue('added_'.$module, ['module' => $module]);
+        });
     }
 
     /**
@@ -68,13 +84,14 @@ final class Engagement
             'name' => $registry->manifest($r->module_id)?->name ?? $r->module_id,
             'at' => Carbon::parse($r->created_at)->toIso8601String(),
         ])->values()->all();
-        $paywallAt = $family->engaged_at ? max($family->engaged_at, $family->created_at->copy()->addHours(Billing::GRACE_HOURS)) : null;
+        // Engagement no longer gates the paywall (the 5-day trial does, Billing::paywallDue); admin still shows when.
+        $paywallAt = Billing::trialEndsAt($family);
 
         return [
             'modules' => $modules,
             'needed' => self::MODULES_NEEDED,
             'engagedAt' => $family->engaged_at?->toIso8601String(),
-            'paywallAt' => $paywallAt?->toIso8601String(),
+            'paywallAt' => $paywallAt->toIso8601String(),
         ];
     }
 

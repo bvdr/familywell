@@ -6,6 +6,7 @@ use App\Models\Guest;
 use App\Models\User;
 use App\Support\Media\StoredImage;
 use App\Support\Tenancy\BelongsToFamily;
+use App\Support\Tenancy\FamilyClock;
 use App\Support\Translations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -43,6 +44,20 @@ class Spend extends Model
 
     protected static function booted(): void
     {
+        // Archived lists are read-only (SpendEvent::assertWritable). Checks the list it's in AND the one
+        // it was in, so it can't be moved into or out of an archived list either. A trash restore
+        // (deleted_at changing) is allowed: it puts back what was there. Trash purge (force delete) too.
+        static::saving(function (self $row) {
+            if (! $row->isDirty('deleted_at')) {
+                SpendEvent::assertWritable([$row->spend_event_id, $row->getOriginal('spend_event_id')]);
+            }
+        });
+        static::deleting(function (self $row) {
+            if (! $row->isForceDeleting()) {
+                SpendEvent::assertWritable([$row->spend_event_id]);
+            }
+        });
+
         // Every create path (add, quick-add, duplicate, guest add, receipt scan) funnels through here:
         // an expense left in "Other" gets an AI category guess after the response (see SpendAutoCategorizer).
         static::created(fn (self $spend) => SpendAutoCategorizer::queue($spend));
@@ -158,7 +173,7 @@ class Spend extends Model
         $rebuilt = $target->buildSpend([
             'amount' => $this->amount / 100,
             'currency' => $this->currency,
-            'spent_at' => optional($this->spent_at)->toDateString() ?? now()->toDateString(),
+            'spent_at' => optional($this->spent_at)->toDateString() ?? FamilyClock::today(),
             'source_id' => $this->source_id,
             'category' => $this->category,
             'note' => $this->note,
@@ -169,7 +184,7 @@ class Spend extends Model
 
     /**
      * Only spends that count toward the monthly figures (MonthToDate, global analytics, the shop hint,
-     * spending_summary): an explicit per-expense flag wins, otherwise the list's setting. The list's own
+     * spending_get_summary): an explicit per-expense flag wins, otherwise the list's setting. The list's own
      * total/stats/settle-up never use this, so excluded spends still count there. One SQL condition with
      * a subquery, so callers keep their single grouped query.
      */
