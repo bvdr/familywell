@@ -4,6 +4,12 @@
         "date": "2026-12-30",
         "items": [
             {
+                "module": "tasks",
+                "title": "Tasks without a list",
+                "text": "Add a task with just a name; it starts as yours. Tasks shows what everyone has to do, People shows it per person, and Anyone is for whoever gets to it first. Pick a date and you get a reminder on the day.",
+                "href": "/m/tasks"
+            },
+            {
                 "module": "shopping",
                 "title": "Shopping without a list",
                 "text": "Just add what you need: a name is enough. Items shows everything the family has to buy, newest first. Put an item on a list or pick where to buy it when that helps, and Lists and Shops show up once you have some.",
@@ -12,29 +18,22 @@
             {
                 "module": "shopping",
                 "title": "Everything to buy at one shop",
-                "text": "Open a shop to see what to get there from every list, in the order you walk its aisles. Shops find their logo and aisles from the name, and you can add your own logo.",
+                "text": "Open a shop to see what to get there from every list, in the order you walk its aisles. Shops find their logo and aisles from the name, and a shop you have twice can be merged into one.",
                 "href": "/m/shopping/shops"
-            },
-            {
-                "module": "shopping",
-                "title": "Merge shops you have twice",
-                "text": "Kaufland and Kaufland Militari? Open one in Your shops and merge it into the other. Its items move along, the old name still finds the shop, and Undo is right there.",
-                "href": "/m/shopping/settings/shops"
             }
         ],
         "fixes": [
             "Deleting your account works again: it no longer stops with an error when your family has an invitation or join link",
             "Undo after ticking a shopping item puts it back even when you take a few seconds",
-            "Keep screen on in shop mode now really keeps the screen on"
+            "Keep screen on in shop mode now really keeps the screen on",
+            "Done tasks move out of the way: they fade below the list and are cleaned up after 7 days, or whenever you choose in Tasks settings"
         ]
     },
     {
         "version": "1.16",
         "date": "2026-12-16",
         "items": [],
-        "fixes": [
-            "Private notes and shopping lists now stay private in Projects too: they only show up for the people who can open them"
-        ]
+        "fixes": ["Private notes and shopping lists now stay private in Projects too: they only show up for the people who can open them"]
     },
     {
         "version": "1.15",
