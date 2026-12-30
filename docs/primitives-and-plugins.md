@@ -108,8 +108,8 @@ PrimitiveRegistry::register('task', [
     'serialize'  => fn (Task $t) => [ /* the canonical payload */ ],
     'hooks'      => [
         // declares which extension points this primitive publishes — the API surface
-        'data'     => ['task.serialize'],
-        'behavior' => ['task.created', 'task.saved', 'task.deleted', 'task.query'],
+        'data'     => ['task.serialize', 'task.serializing'], // serializing: a page's ids first, to load once
+        'behavior' => ['task.created', 'task.saved', 'task.deleted', 'task.query', 'task.clean'],
         'ui'       => ['task.editor.fields', 'task.row.badges'],
     ],
 ]);
