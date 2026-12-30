@@ -1,303 +1,336 @@
-import { closestCenter, DndContext, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { Head } from '@inertiajs/react';
-import {
-    Circle,
-    CircleCheck,
-    GripVertical,
-    Hammer,
-    LayoutTemplate,
-    Pill,
-    Plus,
-    ShoppingBasket,
-    SquareDashed,
-    Trash2,
-    type LucideIcon,
-} from 'lucide-react';
-import { useState, type KeyboardEvent } from 'react';
+import { Head, router } from '@inertiajs/react';
+import { Check, ImageIcon, ImageUp, LayoutTemplate, Merge, Shapes, Trash2, Type } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
-import { SettingsPage, SettingsRow } from '@/components/settings-ui';
-import { Input } from '@/components/ui/input';
-import { ResponsiveModal } from '@/components/ui/responsive-modal';
+import { downscale } from '@/components/add-just-say-it';
+import { ShopLogo } from '@/components/shopping/shop-logo';
+import { IconSheet, NameField, SaveFailed } from '@/components/shopping/shop-sheets';
+import { SortableCard } from '@/components/shopping/sortable';
+import { TemplateCards } from '@/components/shopping/templates';
+import { CARD, Cta, EYEBROW, QuietLink, Sheet, SheetCard, SheetRow, ShoppingPage } from '@/components/shopping/ui';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
-import { aisleIcon } from '@/lib/shopping';
+import { aisleIcon, callJson, similarShop, type Shop, type Template } from '@/lib/shopping';
 import { cn } from '@/lib/utils';
 
-type Aisle = { id: number; slug: string; name: string; icon: string; items: number };
-type Template = { key: string; label: string; names: string[] };
-type Shop = { id: number; name: string; logo: string | null; template: string };
+type Aisle = { id: number; slug: string; name: string; icon: string; toBuy: number };
+type SheetName = 'name' | 'logo' | 'icon' | 'replace' | 'merge';
 
-const TEMPLATE_ICON: Record<string, LucideIcon> = { grocery: ShoppingBasket, bricolage: Hammer, pharmacy: Pill, blank: SquareDashed };
-
-// JSON calls to the existing aisle endpoints (they answer with the shop's aisles). CSRF from the XSRF cookie.
-async function call(method: string, url: string, body?: object): Promise<{ aisles?: Omit<Aisle, 'items'>[] } | null> {
-    const xsrf = decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
-    const r = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': xsrf },
-        credentials: 'same-origin',
-        body: body ? JSON.stringify(body) : undefined,
-    });
-    return r.ok ? r.json() : null;
+// The server takes png / jpg / webp up to 4 MB; anything else (a big photo, a HEIC) is redrawn as a small JPEG first.
+async function logoFile(file: File): Promise<Blob> {
+    if (file.size <= 4 * 1024 * 1024 && ['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return file;
+    const bytes = atob((await downscale(file)).split(',')[1]);
+    return new File([Uint8Array.from(bytes, (c) => c.charCodeAt(0))], 'logo.jpg', { type: 'image/jpeg' });
 }
 
-// A shop's aisles (design S1f): where it started from (tap to switch, S1g), its aisles in walking order (drag),
-// how many items each holds, tap one to rename or remove it, add one at the end. Kaufland and Hornbach need
-// different aisles, so each shop has its own. A new shop lands here with the starting-set sheet up (?pick=1).
+// A shop (design S3c): its name and logo, its aisles in walking order (drag; tap to rename), and what to do when the guess
+// was wrong or the shop is there twice: replace the aisles, merge it into another, delete it.
 export default function ShopAisles({
     shop,
-    aisles: initial,
+    aisles: server,
     templates,
     suggested,
-    pick,
+    others,
 }: {
-    shop: Shop;
+    shop: Shop & { template: string; ownLogo: boolean };
     aisles: Aisle[];
     templates: Template[];
     suggested: string;
-    pick: boolean;
+    others: Shop[];
 }) {
     const t = useT();
-    const [aisles, setAisles] = useState(initial);
-    const [template, setTemplate] = useState(shop.template);
-    const [choosing, setChoosing] = useState(pick);
-    const [chosen, setChosen] = useState(pick ? suggested : shop.template);
+    const [aisles, setAisles] = useState(server);
+    useEffect(() => setAisles(server), [server]);
+    const [sheet, setSheet] = useState<SheetName | null>(null);
     const [editing, setEditing] = useState<Aisle | 'new' | null>(null);
-    const [name, setName] = useState('');
-    const base = `/m/shopping/shops/${shop.id}/aisles`;
-    // Server answers drop the counts: keep each aisle's count by slug (a new or renamed aisle starts at its own).
-    const withCounts = (next: Omit<Aisle, 'items'>[]) => next.map((a) => ({ ...a, items: aisles.find((x) => x.slug === a.slug)?.items ?? 0 }));
-
-    const commit = (next: Aisle[]) => {
-        setAisles(next);
-        void call('POST', `${base}/reorder`, { slugs: next.map((a) => a.slug) });
-    };
-    const move = (from: number, to: number) => to >= 0 && to < aisles.length && commit(arrayMove(aisles, from, to));
-    const sensors = useSensors(
-        useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
-        useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
-    );
-    const onDragEnd = ({ active, over }: DragEndEvent) =>
-        over &&
-        active.id !== over.id &&
-        move(
-            aisles.findIndex((a) => a.id === active.id),
-            aisles.findIndex((a) => a.id === over.id),
-        );
-
-    const useTemplate = async () => {
-        const r = await call('POST', `${base}/template`, { template: chosen });
-        if (r?.aisles) {
-            setAisles(withCounts(r.aisles));
-            setTemplate(chosen);
-        }
-        setChoosing(false);
-    };
-    const saveAisle = async () => {
-        const n = name.trim();
-        if (!n || !editing) return;
-        const r =
-            editing === 'new'
-                ? await call('POST', base, { name: n, icon: 'basket' })
-                : await call('PATCH', `/m/shopping/aisles/${editing.id}`, { name: n });
-        if (r?.aisles) setAisles(withCounts(r.aisles));
-        setEditing(null);
-    };
-    const removeAisle = async () => {
-        if (!editing || editing === 'new') return;
-        const r = await call('DELETE', `/m/shopping/aisles/${editing.id}`);
-        if (r?.aisles) setAisles(withCounts(r.aisles));
-        setEditing(null);
-    };
-    const open = (a: Aisle | 'new') => {
-        setName(a === 'new' ? '' : a.name);
-        setEditing(a);
+    const [text, setText] = useState(''); // the open name field: the shop's or an aisle's
+    const [failed, setFailed] = useState(false);
+    const [template, setTemplate] = useState(suggested);
+    // Shops with a similar name come first, the best one picked already.
+    const similar = others.filter((o) => similarShop(shop.name, o.name));
+    const mergeable = [...similar, ...others.filter((o) => !similar.includes(o))];
+    const [into, setInto] = useState<Shop | null>(similar[0] ?? null);
+    const nameRef = useRef<HTMLInputElement>(null);
+    const fileRef = useRef<HTMLInputElement>(null);
+    const url = `/m/shopping/shops/${shop.id}`;
+    const close = () => setSheet(null);
+    const open = (s: SheetName) => {
+        setFailed(false);
+        if (s === 'name') setText(shop.name);
+        setSheet(s);
     };
     const label = (key: string) => templates.find((x) => x.key === key)?.label ?? key;
-    const eyebrow = 'text-muted-foreground px-1 font-mono text-xs font-semibold tracking-[0.12em] uppercase';
+
+    // Aisle calls answer with the shop's aisles but no counts: keep each one's by slug.
+    const call = async (method: string, to: string, body?: object) => {
+        const r = await callJson<{ aisles: Omit<Aisle, 'toBuy'>[] }>(method, to, body);
+        setFailed(!r);
+        if (r) setAisles(r.aisles.map((a) => ({ ...a, toBuy: aisles.find((x) => x.slug === a.slug)?.toBuy ?? 0 })));
+        return !!r;
+    };
+    const saveAisle = async () => {
+        const name = text.trim();
+        if (!name || !editing) return;
+        const ok =
+            editing === 'new'
+                ? await call('POST', `${url}/aisles`, { name, icon: 'basket' })
+                : await call('PATCH', `/m/shopping/aisles/${editing.id}`, { name });
+        if (ok) setEditing(null);
+    };
+    const editAisle = (a: Aisle | 'new') => {
+        setFailed(false);
+        setText(a === 'new' ? '' : a.name);
+        setEditing(a);
+    };
+    const saveName = () => {
+        const name = text.trim();
+        close();
+        // Another shop's name merges into it (the server says so on Your shops).
+        if (name && name !== shop.name) router.patch(url, { name }, { preserveScroll: true });
+    };
 
     return (
-        <AppLayout hideMobileHeader breadcrumbs={[{ title: t('shopping.shop_aisles', { name: shop.name }), href: base }]}>
-            <Head title={t('shopping.shop_aisles', { name: shop.name })} />
-            <SettingsPage back={{ href: `/m/shopping/shops/${shop.id}`, label: shop.name }} title={t('shopping.shop_aisles', { name: shop.name })}>
-                <div className="bg-surface-card overflow-hidden rounded-[22px] border">
-                    <SettingsRow
+        <AppLayout
+            hideMobileHeader
+            breadcrumbs={[
+                { title: t('nav.shopping'), href: '/m/shopping' },
+                { title: t('shopping.your_shops'), href: '/m/shopping/settings/shops' },
+                { title: shop.name, href: `${url}/aisles` },
+            ]}
+        >
+            <Head title={shop.name} />
+            <ShoppingPage back="/m/shopping/settings/shops" lead={<ShopLogo {...shop} className="size-8 rounded-[10px] text-sm" />} title={shop.name}>
+                <div className={`${CARD} divide-border divide-y`}>
+                    <SheetRow icon={Type} label={t('shopping.name_label')} value={shop.name} onClick={() => open('name')} />
+                    <SheetRow
+                        icon={ImageIcon}
+                        label={t('shopping.logo')}
+                        value={t(shop.logo ? 'shopping.change' : 'shopping.add')}
+                        onClick={() => open('logo')}
+                    />
+                </div>
+
+                <section className="flex flex-col gap-2.5">
+                    <h2 className={`${EYEBROW} px-1`}>{t('shopping.aisles_drag')}</h2>
+                    <SortableCard
+                        rows={aisles}
+                        onOrder={(next) => {
+                            setAisles(next);
+                            void callJson('POST', `${url}/aisles/reorder`, { slugs: next.map((a) => a.slug) });
+                        }}
+                        render={(a) => {
+                            const Icon = aisleIcon(a.icon);
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={() => editAisle(a)}
+                                    className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-4 text-left"
+                                >
+                                    <span className="bg-surface text-primary flex size-9 shrink-0 items-center justify-center rounded-[11px]">
+                                        <Icon className="size-[18px]" />
+                                    </span>
+                                    <span className="text-primary min-w-0 flex-1 truncate text-base font-semibold">{a.name}</span>
+                                    {a.toBuy > 0 && (
+                                        <span className="text-muted-foreground shrink-0 text-[13px]">
+                                            {t('shopping.n_to_buy', { count: a.toBuy })}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        }}
+                        add={{ label: t('shopping.add_an_aisle'), onClick: () => editAisle('new') }}
+                    />
+                    <p className="text-muted-foreground px-1 text-sm leading-normal">{t('shopping.aisles_hint')}</p>
+                </section>
+
+                <div className="flex flex-col items-center gap-1">
+                    <QuietLink
                         icon={LayoutTemplate}
-                        title={t('shopping.started_from')}
-                        value={label(template)}
                         onClick={() => {
-                            setChosen(template);
-                            setChoosing(true);
+                            setTemplate(suggested);
+                            open('replace');
+                        }}
+                    >
+                        {t('shopping.replace_aisles_link')}
+                    </QuietLink>
+                    {others.length > 0 && (
+                        <QuietLink icon={Merge} onClick={() => open('merge')}>
+                            {t('shopping.merge_link')}
+                        </QuietLink>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => confirm(t('shopping.confirm_delete_shop', { name: shop.name })) && router.delete(url)}
+                        className="text-destructive mt-2 flex min-h-11 items-center gap-2 text-[15px] font-semibold"
+                    >
+                        <Trash2 className="size-4" /> {t('shopping.delete_shop')}
+                    </button>
+                    <p className="text-muted-foreground text-center text-[13px]">{t('shopping.delete_shop_sub')}</p>
+                </div>
+            </ShoppingPage>
+
+            <Sheet
+                open={sheet === 'name'}
+                onOpenChange={(o) => !o && close()}
+                title={t('shopping.name_label')}
+                autoFocusRef={nameRef}
+                footer={
+                    <Cta onClick={saveName} disabled={!text.trim()}>
+                        {t('common.save')}
+                    </Cta>
+                }
+            >
+                <div className="pb-3">
+                    <NameField
+                        inputRef={nameRef}
+                        label={t('shopping.shop_name')}
+                        value={text}
+                        onChange={setText}
+                        onEnter={saveName}
+                        maxLength={120}
+                    />
+                </div>
+            </Sheet>
+
+            <Sheet open={sheet === 'logo'} onOpenChange={(o) => !o && close()} title={t('shopping.logo')}>
+                <div className="flex flex-col gap-3 pb-4">
+                    <SheetCard>
+                        <SheetRow icon={ImageUp} label={t('shopping.choose_picture')} value="" onClick={() => fileRef.current?.click()} />
+                        {/* An icon only shows where there's no logo, so it's only offered then. */}
+                        {!shop.logo && <SheetRow icon={Shapes} label={t('shopping.pick_icon')} value="" onClick={() => setSheet('icon')} />}
+                    </SheetCard>
+                    {failed && <SaveFailed />}
+                    {shop.ownLogo && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                close();
+                                router.delete(`${url}/logo`, { preserveScroll: true });
+                            }}
+                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-[15px] font-semibold"
+                        >
+                            <Trash2 className="size-4" /> {t('shopping.remove_picture')}
+                        </button>
+                    )}
+                    <input
+                        ref={fileRef}
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            const logo = await logoFile(file).catch(() => null); // not a picture this browser can read
+                            if (!logo) return setFailed(true);
+                            router.post(
+                                `${url}/logo`,
+                                { logo },
+                                { forceFormData: true, preserveScroll: true, onSuccess: close, onError: () => setFailed(true) },
+                            );
                         }}
                     />
                 </div>
+            </Sheet>
+            <IconSheet
+                open={sheet === 'icon'}
+                onClose={close}
+                name={shop.name}
+                value={shop.icon}
+                onPick={(icon) => router.patch(url, { icon }, { preserveScroll: true })}
+            />
 
-                <div className="flex flex-col gap-2">
-                    <h2 className={eyebrow}>{t('shopping.drag_to_reorder')}</h2>
-                    <div className="bg-surface-card overflow-hidden rounded-[22px] border">
-                        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-                            <SortableContext items={aisles.map((a) => a.id)} strategy={verticalListSortingStrategy}>
-                                {aisles.map((a, i) => (
-                                    <AisleRow key={a.id} aisle={a} onOpen={() => open(a)} onMove={(by) => move(i, i + by)} />
-                                ))}
-                            </SortableContext>
-                        </DndContext>
-                        <button type="button" onClick={() => open('new')} className="flex w-full items-center gap-3 py-3 pr-4 pl-[60px] text-left">
-                            <span className="border-border text-primary flex size-10 shrink-0 items-center justify-center rounded-xl border bg-white">
-                                <Plus className="size-5" />
-                            </span>
-                            <span className="text-primary text-[17px] font-semibold">{t('shopping.add_an_aisle')}</span>
-                        </button>
-                    </div>
-                    <p className="text-muted-foreground px-2 text-sm">{t('shopping.aisles_hint')}</p>
-                </div>
-            </SettingsPage>
-
-            {/* S1g: the starting set of aisles. Suggested from the shop's name; using one replaces the aisles. */}
-            <ResponsiveModal
-                open={choosing}
-                onOpenChange={setChoosing}
-                title={t('shopping.aisles_for', { name: shop.name })}
+            <Sheet
+                open={sheet === 'replace'}
+                onOpenChange={(o) => !o && close()}
+                title={t('shopping.replace_aisles_title', { name: shop.name })}
                 footer={
-                    <button
-                        type="button"
-                        onClick={useTemplate}
-                        className="bg-accent-strong text-accent-strong-foreground border-primary w-full rounded-full border-2 py-3.5 text-lg font-bold"
-                    >
-                        {t('shopping.use_template', { name: label(chosen) })}
-                    </button>
+                    <Cta onClick={async () => (await call('POST', `${url}/aisles/template`, { template })) && close()}>
+                        {t('shopping.replace_with', { name: label(template) })}
+                    </Cta>
                 }
             >
-                <div className="flex flex-col gap-3">
-                    <p className="text-muted-foreground text-base">{t('shopping.pick_starting_set')}</p>
-                    {templates.map((tp) => {
-                        const Icon = TEMPLATE_ICON[tp.key] ?? ShoppingBasket;
-                        const on = chosen === tp.key;
-                        const preview =
-                            tp.key === 'blank'
-                                ? t('shopping.template_blank_sub')
-                                : tp.names.slice(0, 3).join(', ') + (tp.names.length > 3 ? ` +${tp.names.length - 3}` : '');
-                        return (
-                            <button
-                                key={tp.key}
-                                type="button"
-                                onClick={() => setChosen(tp.key)}
-                                aria-pressed={on}
-                                className={cn(
-                                    'flex items-center gap-3 rounded-2xl border p-3 text-left',
-                                    on ? 'border-primary bg-accent-strong/40 border-2' : 'bg-surface-card',
-                                )}
-                            >
-                                <span
+                <div className="flex flex-col gap-4 pb-3">
+                    <p className="text-primary text-[15px] leading-normal">{t('shopping.replace_aisles_sub')}</p>
+                    {failed && <SaveFailed />}
+                    <TemplateCards templates={templates} value={template} onPick={setTemplate} />
+                </div>
+            </Sheet>
+
+            <Sheet
+                open={sheet === 'merge'}
+                onOpenChange={(o) => !o && close()}
+                title={t('shopping.merge_title')}
+                footer={
+                    <Cta disabled={!into} onClick={() => into && router.post(`${url}/merge`, { into: into.id })}>
+                        <Merge className="mr-2 inline size-5 align-[-4px]" />
+                        {into ? t('shopping.merge_into', { name: into.name }) : t('shopping.merge_pick')}
+                    </Cta>
+                }
+            >
+                <div className="flex flex-col gap-4 pb-3">
+                    <p className="text-primary text-[15px] leading-normal">{t('shopping.merge_sub', { name: shop.name })}</p>
+                    <SheetCard>
+                        {mergeable.map((o) => {
+                            const on = o.id === into?.id;
+                            return (
+                                <button
+                                    key={o.id}
+                                    type="button"
+                                    onClick={() => setInto(o)}
+                                    aria-pressed={on}
                                     className={cn(
-                                        'flex size-11 shrink-0 items-center justify-center rounded-xl',
-                                        on ? 'bg-accent-strong' : 'bg-surface',
+                                        'flex min-h-[52px] items-center gap-3 px-3 py-2 text-left',
+                                        on ? 'bg-sun-soft text-ink' : 'text-primary',
                                     )}
                                 >
-                                    <Icon className="text-primary size-5" />
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                    <span className="text-primary flex flex-wrap items-center gap-2 text-[17px] font-semibold">
-                                        {tp.label}
-                                        {tp.key === suggested && (
-                                            <span className="bg-primary text-accent-strong rounded-full px-2 py-0.5 text-xs font-bold">
-                                                {t('shopping.suggested')}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="text-muted-foreground block text-sm">{preview}</span>
-                                </span>
-                                {on ? (
-                                    <CircleCheck className="text-primary size-6 shrink-0" />
-                                ) : (
-                                    <Circle className="text-muted-foreground size-6 shrink-0" />
-                                )}
-                            </button>
-                        );
-                    })}
+                                    <ShopLogo {...o} className="size-8 rounded-[10px] text-sm" />
+                                    <span className="min-w-0 flex-1 truncate text-base font-semibold">{o.name}</span>
+                                    {similar.includes(o) && (
+                                        <span className={cn('shrink-0 text-[13px]', on ? 'text-ink-2' : 'text-muted-foreground')}>
+                                            {t('shopping.similar_name')}
+                                        </span>
+                                    )}
+                                    {on && <Check className="size-5 shrink-0" />}
+                                </button>
+                            );
+                        })}
+                    </SheetCard>
                 </div>
-            </ResponsiveModal>
+            </Sheet>
 
-            {/* Rename (or remove) an aisle, or name a new one. */}
-            <ResponsiveModal
-                open={!!editing}
+            <Sheet
+                open={editing !== null}
                 onOpenChange={(o) => !o && setEditing(null)}
-                title={editing === 'new' ? t('shopping.add_an_aisle') : t('shopping.rename_aisle')}
+                title={t(editing === 'new' ? 'shopping.add_an_aisle' : 'shopping.rename_aisle')}
+                autoFocusRef={nameRef}
                 footer={
-                    <button
-                        type="button"
-                        onClick={saveAisle}
-                        disabled={!name.trim()}
-                        className="bg-accent-strong text-accent-strong-foreground border-primary w-full rounded-full border-2 py-3.5 text-lg font-bold disabled:opacity-60"
-                    >
+                    <Cta onClick={() => void saveAisle()} disabled={!text.trim()}>
                         {t('common.save')}
-                    </button>
+                    </Cta>
                 }
             >
-                <div className="flex flex-col gap-4">
-                    <Input
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && saveAisle()}
-                        aria-label={t('shopping.aisle_name')}
-                        autoComplete="off"
-                        className="text-base"
+                <div className="flex flex-col gap-3 pb-3">
+                    <NameField
+                        inputRef={nameRef}
+                        label={t('shopping.aisle_name')}
+                        value={text}
+                        onChange={setText}
+                        onEnter={() => void saveAisle()}
+                        maxLength={60}
                     />
+                    {failed && <SaveFailed />}
                     {editing && editing !== 'new' && (
                         <button
                             type="button"
-                            onClick={removeAisle}
-                            className="text-destructive flex min-h-11 items-center gap-2 self-start text-base font-semibold"
+                            onClick={async () => (await call('DELETE', `/m/shopping/aisles/${editing.id}`)) && setEditing(null)}
+                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-[15px] font-semibold"
                         >
-                            <Trash2 className="size-5" />
-                            {t('shopping.remove_aisle')}
+                            <Trash2 className="size-4" /> {t('shopping.remove_aisle')}
                         </button>
                     )}
                 </div>
-            </ResponsiveModal>
+            </Sheet>
         </AppLayout>
-    );
-}
-
-function AisleRow({ aisle, onOpen, onMove }: { aisle: Aisle; onOpen: () => void; onMove: (by: -1 | 1) => void }) {
-    const t = useT();
-    const Icon = aisleIcon(aisle.icon);
-    const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: aisle.id });
-    // Arrow keys on the handle move the row (dnd-kit's keyboard sensor announces in English only).
-    const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-            e.preventDefault();
-            onMove(e.key === 'ArrowUp' ? -1 : 1);
-        }
-    };
-    return (
-        <div
-            ref={setNodeRef}
-            {...listeners}
-            style={{ transform: CSS.Translate.toString(transform), transition }}
-            className={cn(
-                'bg-surface-card relative flex items-center border-b pl-1 select-none [-webkit-touch-callout:none]',
-                isDragging && 'z-10 shadow-lg',
-            )}
-        >
-            <button
-                type="button"
-                ref={setActivatorNodeRef}
-                onKeyDown={onKeyDown}
-                aria-label={t('shopping.move_shop', { name: aisle.name })}
-                className="text-muted-foreground flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg active:cursor-grabbing"
-            >
-                <GripVertical className="size-5" />
-            </button>
-            <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-4 text-left">
-                <span className="bg-surface text-primary flex size-10 shrink-0 items-center justify-center rounded-xl">
-                    <Icon className="size-5" />
-                </span>
-                <span className="text-primary min-w-0 flex-1 truncate text-[17px] font-semibold">{aisle.name}</span>
-                <span className="text-muted-foreground shrink-0 text-sm">{t('shopping.n_items', { count: aisle.items })}</span>
-            </button>
-        </div>
     );
 }

@@ -26,7 +26,6 @@ import {
     Milk,
     Package,
     PaintRoller,
-    PartyPopper,
     Pill,
     Plug,
     Ruler,
@@ -49,6 +48,10 @@ import {
     Zap,
     type LucideIcon,
 } from 'lucide-react';
+
+import { LIST_ICON_DEFS } from './list-icons';
+import { markChanged } from './live-sync';
+import { xsrf } from './save';
 
 // Global aisle icon pack: aisles are per-shop now (see the aisle editor), and each stores an icon
 // SLUG from this set. The pack is the single source of truth mapping that slug to a lucide icon, and
@@ -104,28 +107,81 @@ export const AISLE_ICONS: Record<string, LucideIcon> = {
 export const aisleIcon = (slug: string): LucideIcon => AISLE_ICONS[slug] ?? ShoppingBasket;
 export const AISLE_ICON_KEYS = Object.keys(AISLE_ICONS);
 
-// Per-list icon (chosen on the New List screen). Default 'cart'.
-export const LIST_ICONS: Record<string, LucideIcon> = {
-    cart: ShoppingCart,
-    party: PartyPopper,
-    tools: Wrench,
-    gift: Gift,
-    home: Home,
-    store: Store,
+// A list's icon: the app's list icon pack (lib/list-icons), a cart when it has none of those. 'store' is an older slug
+// some lists still carry. Lists have no colour of their own any more (design XpODZ): the tile is always the paper one.
+export const listIcon = (slug: string): LucideIcon => (slug === 'store' ? Store : (LIST_ICON_DEFS.find((d) => d.key === slug)?.icon ?? ShoppingCart));
+
+export type Aisle = { slug: string; name: string; icon: string };
+export type Shop = { id: number; name: string; icon: string; logo: string | null; aliases: string[] };
+export type ListRef = { id: number; name: string; icon: string; store: string | null; people: number[] | null }; // people: null = the family
+export type Template = { key: string; label: string; names: string[] };
+export type Sort = 'aisle' | 'az' | 'added';
+export type Member = { id: number; name: string };
+export type Item = {
+    id: number;
+    name: string;
+    quantity: string | null;
+    department: string;
+    bought: boolean;
+    note: string | null;
+    assignedTo: number | null;
+    dueDate: string | null; // Y-m-d; also puts the item in Home's Today / This week
+    store: string | null; // its own shop; null = its list's, else any shop
+    altStores: string[]; // also available at
+    listId: number | null; // null = on no list
+    listName: string | null;
+    listStore: string | null;
+};
+/** What every Shopping page gets for the item sheet (ShoppingController::catalog). */
+export type Catalog = {
+    lists: ListRef[];
+    shops: Shop[];
+    aisles: Record<string, Aisle[]>;
+    defaultAisles: Aisle[];
+    templates: Template[];
+    defaults: { shop: string | null; sort: Sort; cleanAfterDays: number }; // 0 = auto-clean off
+    hideBought: boolean;
+    keepAwake: boolean;
+    members: Member[];
 };
 
-export const listIcon = (slug: string) => LIST_ICONS[slug] ?? ShoppingCart;
+export const aislesOf = (c: Catalog, shop: string | null): Aisle[] => (shop && c.aisles[shop]) || c.defaultAisles;
+/** The shop an item is bought at: its own, else its list's; null = any shop. */
+export const shopOf = (i: Item): string | null => i.store || i.listStore;
+export const availableAt = (i: Item, shop: string): boolean => shopOf(i) === shop || i.altStores.includes(shop);
 
-// Per-list colour swatch → tile classes (bg + icon colour) for the list card and detail header.
-export const LIST_COLORS: Record<string, string> = {
-    green: 'bg-accent-subtle text-primary',
-    amber: 'bg-amber-100 text-amber-700',
-    red: 'bg-red-100 text-red-700',
-    blue: 'bg-blue-100 text-blue-700',
-    purple: 'bg-purple-100 text-purple-700',
-};
+/** "Kaufland Militari" and "Kaufland": the same first word, or one name inside the other. For Merge into…. */
+export function similarShop(a: string, b: string): boolean {
+    const [x, y] = [normalizeItemName(a), normalizeItemName(b)];
+    const [p, q] = [x.split(' ')[0], y.split(' ')[0]];
+    return x.includes(y) || y.includes(x) || (p.length > 2 && p === q);
+}
 
-export const listColor = (slug: string) => LIST_COLORS[slug] ?? LIST_COLORS.green;
+/** Items under their aisles, in walking order; one whose aisle this shop doesn't have goes under Other. */
+export function groupByAisle<T extends { department: string }>(items: T[], aisles: Aisle[], otherName: string): { aisle: Aisle; items: T[] }[] {
+    const other = aisles.find((a) => a.slug === 'other') ?? { slug: 'other', name: otherName, icon: 'basket' };
+    const known = new Set(aisles.map((a) => a.slug));
+    return [...aisles, ...(known.has('other') ? [] : [other])]
+        .map((aisle) => ({ aisle, items: items.filter((i) => (known.has(i.department) ? i.department : 'other') === aisle.slug) }))
+        .filter((g) => g.items.length > 0);
+}
+
+/** A JSON call that needs its answer (create a list or a shop, edit aisles); null when it was refused or offline. */
+export async function callJson<T>(method: string, url: string, body?: object, signal?: AbortSignal): Promise<T | null> {
+    try {
+        const r = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': xsrf() },
+            credentials: 'same-origin',
+            body: body ? JSON.stringify(body) : undefined,
+            signal,
+        });
+        if (r.ok && method !== 'GET') markChanged();
+        return r.ok ? ((await r.json()) as T) : null;
+    } catch {
+        return null;
+    }
+}
 
 // Voice dictation language. The Web Speech API can't auto-detect the spoken language, so the user
 // picks one on the module Settings page. Stored per-device (it's a mic/input preference), default

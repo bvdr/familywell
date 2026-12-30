@@ -74,6 +74,7 @@ class ShoppingController extends Controller
 
         return Inertia::render('shopping/your-shops', [
             'shops' => $this->shops()->map(fn (ShoppingShop $s) => $this->presentShop($s) + ['toBuy' => $toBuy[$s->name]['toBuy'] ?? 0])->values(),
+            'templates' => $this->templates(), // for Add a shop's Aisles row
             'merged' => session('shopping.merged'),
         ]);
     }

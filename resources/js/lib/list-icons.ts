@@ -32,6 +32,7 @@ import {
     Dumbbell,
     FileText,
     Fish,
+    FlameKindling,
     Flower2,
     Fuel,
     Gamepad2,
@@ -72,6 +73,7 @@ import {
     Scissors,
     Shirt,
     ShoppingBag,
+    ShoppingBasket,
     ShoppingCart,
     Shovel,
     Smile,
@@ -170,6 +172,7 @@ export const LIST_ICON_DEFS: ListIconDef[] = [
     { key: 'smile', icon: Smile, cat: 'family', words: ['fun', 'happy', 'me', 'self'] },
     { key: 'church', icon: Church, cat: 'family', words: ['church', 'biserica', 'wedding', 'baptism', 'botez', 'kirche'] },
     // Travel
+    { key: 'campfire', icon: FlameKindling, cat: 'travel', words: ['campfire', 'camping', 'bbq', 'gratar', 'grill', 'foc'] },
     { key: 'tent', icon: Tent, cat: 'travel', words: ['camping', 'camp', 'cort', 'packing', 'lake', 'outdoors', 'zelten'] },
     { key: 'map', icon: MapIcon, cat: 'travel', words: ['map', 'route', 'roadtrip', 'harta', 'explore'] },
     { key: 'luggage', icon: Luggage, cat: 'travel', words: ['packing', 'bagaj', 'luggage', 'koffer', 'trip', 'pack'] },
@@ -186,6 +189,7 @@ export const LIST_ICON_DEFS: ListIconDef[] = [
     { key: 'umbrella', icon: Umbrella, cat: 'travel', words: ['insurance', 'asigurari', 'rain'] },
     // Food
     { key: 'utensils', icon: Utensils, cat: 'food', words: ['food', 'meals', 'mancare', 'dinner', 'cina', 'essen', 'comida', 'repas', 'recipes'] },
+    { key: 'basket', icon: ShoppingBasket, cat: 'food', words: ['basket', 'weekly', 'market', 'cos', 'korb', 'panier', 'cesta'] },
     { key: 'cart', icon: ShoppingCart, cat: 'food', words: ['groceries', 'grocery', 'supermarket', 'piata', 'einkaufen', 'mercado'] },
     { key: 'apple', icon: Apple, cat: 'food', words: ['fruit', 'healthy', 'fructe', 'diet'] },
     { key: 'carrot', icon: Carrot, cat: 'food', words: ['vegetables', 'legume', 'garden', 'veggies'] },

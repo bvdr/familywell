@@ -313,3 +313,10 @@ homer-mascot::part(canvas) {
         display: none;
     }
 }
+
+/* Sheets stacked on each other (Shopping: New item > List > New list): one full dim over the page, then only a light one
+   over the sheet below. A full dim per sheet turned the page behind three of them black. */
+[data-vaul-overlay] ~ [data-vaul-overlay],
+[data-slot='dialog-overlay'] ~ [data-slot='dialog-overlay'] {
+    background-color: rgb(0 0 0 / 0.25);
+}

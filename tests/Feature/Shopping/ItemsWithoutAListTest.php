@@ -50,9 +50,9 @@ it('keeps another family out of an item on no list', function () {
 
     [, $stranger] = reworkFamily();
     // As in production: route binding runs before the family is known, so editableBy() has to catch it.
-    CurrentFamily::set(null);
+    CurrentFamily::forget();
     $this->actingAs($stranger)->patch("/m/shopping/items/{$item->id}", ['name' => 'Hacked'])->assertForbidden();
-    CurrentFamily::set(null);
+    CurrentFamily::forget();
     $this->delete("/m/shopping/items/{$item->id}")->assertForbidden();
     expect(ShoppingItem::withoutGlobalScopes()->find($item->id)->name)->toBe('Milk');
 });
