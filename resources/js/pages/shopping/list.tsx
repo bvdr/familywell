@@ -1,23 +1,24 @@
-import { Head } from '@inertiajs/react';
-import { ArchiveRestore, Pencil, ShoppingCart, UserPlus } from 'lucide-react';
+import { Head, router } from '@inertiajs/react';
+import { ArchiveRestore, Pencil, ShoppingCart, UserPlus, WandSparkles } from 'lucide-react';
 import { useState } from 'react';
 
+import { EditListSheet, type EditableList } from '@/components/list-sheets';
+import { ModulePage, QuietLink, RoundButton } from '@/components/module-ui';
 import { ShareSheet, type ShareState } from '@/components/share-sheet';
 import { BottomBar } from '@/components/shopping/bottom-bar';
 import { useCapture } from '@/components/shopping/capture';
 import { ItemSheet, type ItemTarget } from '@/components/shopping/item-sheet';
 import { ItemGroups, useShoppingItems } from '@/components/shopping/items';
-import { EditListSheet, type EditableList } from '@/components/shopping/list-sheets';
-import { QuietLink, RoundButton, ShoppingPage } from '@/components/shopping/ui';
+import { shoppingKind } from '@/components/shopping/list-kind';
 import { useOptimistic } from '@/hooks/use-optimistic';
 import AppLayout from '@/layouts/app-layout';
 import { useAddAction } from '@/lib/add-action';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
-import { aislesOf, type Catalog, type Item, type Member } from '@/lib/shopping';
+import { aislesOf, type Catalog, type Item, type Member, type Sort } from '@/lib/shopping';
 import { PendingAdds } from '@/lib/shopping-outbox';
 
-type List = EditableList & { visibility: string };
+type List = EditableList & { store: string | null; sort: Sort | null; visibility: string };
 
 // A shopping list (design S2): its items by aisle, bought ones below, and the bar with Add item / photo / mic / basket.
 // The person opens sharing, the pencil Edit list (S2b).
@@ -39,7 +40,7 @@ export default function ListDetail({
     const t = useT();
     // Edit list saves show at once by shadowing the server's list until the save settles.
     const edited = useOptimistic<Partial<EditableList>>();
-    const list: List = { ...serverList, ...edited.get(serverList.id, {}) };
+    const list: List = { ...serverList, ...(edited.get(serverList.id, {}) as Partial<List>) };
     const patch = (data: Record<string, unknown>, fields: Partial<EditableList>) => {
         edited.set(list.id, { ...edited.get(list.id, {}), ...fields });
         void save('patch', route('shopping.lists.update', list.id), data).then(() => edited.clear(list.id));
@@ -50,6 +51,7 @@ export default function ListDetail({
         : { ...serverCatalog, lists: [{ ...list, people: list.visibility === 'family' ? null : members.map((m) => m.id) }, ...serverCatalog.lists] };
 
     const api = useShoppingItems(serverItems);
+    const bought = api.items.filter(api.isBought).length;
     const aisles = aislesOf(catalog, list.store);
     const [target, setTarget] = useState<ItemTarget | null>(null);
     const [editing, setEditing] = useState(false);
@@ -68,20 +70,20 @@ export default function ListDetail({
             ]}
         >
             <Head title={list.name} />
-            <ShoppingPage
+            <ModulePage
                 back="/m/shopping/lists"
                 className="pb-[calc(9rem+env(safe-area-inset-bottom))]"
                 actions={
                     <>
-                        <RoundButton icon={UserPlus} label={t('shopping.share_list')} onClick={() => setSharing(true)} />
-                        <RoundButton icon={Pencil} label={t('shopping.edit_list')} onClick={() => setEditing(true)} />
+                        <RoundButton icon={UserPlus} label={t('lists.share_list')} onClick={() => setSharing(true)} />
+                        <RoundButton icon={Pencil} label={t('lists.edit_list')} onClick={() => setEditing(true)} />
                     </>
                 }
                 title={list.name}
             >
                 {list.archived && (
                     <QuietLink icon={ArchiveRestore} onClick={() => patch({ archived: false }, { archived: false })}>
-                        {t('shopping.archived_restore')}
+                        {t('lists.archived_restore')}
                     </QuietLink>
                 )}
                 <ItemGroups
@@ -96,7 +98,7 @@ export default function ListDetail({
                 />
                 {api.items.length === 0 && <p className="text-muted-foreground py-10 text-center text-base">{t('shopping.no_items_yet')}</p>}
                 <PendingAdds />
-            </ShoppingPage>
+            </ModulePage>
 
             {!list.archived && <BottomBar api={api} catalog={catalog} title={list.name} onAdd={add} onCapture={capture.open} />}
             <ItemSheet
@@ -112,11 +114,24 @@ export default function ListDetail({
             <EditListSheet
                 open={editing}
                 onClose={() => setEditing(false)}
+                kind={shoppingKind(catalog)}
                 list={list}
-                catalog={catalog}
-                boughtCount={api.items.filter(api.isBought).length}
                 canDelete={canDelete}
                 patch={patch}
+                cleanNow={(close) =>
+                    bought > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                router.post(route('shopping.lists.clear-bought', list.id), {}, { preserveScroll: true });
+                                close();
+                            }}
+                            className="bg-surface-card text-primary flex min-h-12 items-center justify-center gap-2 rounded-2xl border text-base font-semibold"
+                        >
+                            <WandSparkles className="size-4" /> {t('shopping.clear_bought_now', { count: bought })}
+                        </button>
+                    )
+                }
             />
             {share && <ShareSheet open={sharing} onOpenChange={setSharing} share={share} eventName={list.name} />}
             {capture.overlay}

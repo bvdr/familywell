@@ -3,9 +3,9 @@ import { Camera, Check, ClipboardPaste, Mic, Plus, ShoppingBasket, Store, X } fr
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { UndoToast } from '@/components/module-ui';
 import { type CaptureMode } from '@/components/shopping/capture';
 import { type ItemsApi } from '@/components/shopping/items';
-import { UndoToast } from '@/components/shopping/ui';
 import { useT } from '@/lib/i18n';
 import { aisleIcon, aislesOf, availableAt, groupByAisle, shopOf, type Catalog, type Item } from '@/lib/shopping';
 import { cn } from '@/lib/utils';

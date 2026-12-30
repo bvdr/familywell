@@ -2,10 +2,10 @@ import { Head, Link, router } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { EYEBROW_SM, ModulePage, UndoToast } from '@/components/module-ui';
 import { ShopLogo } from '@/components/shopping/shop-logo';
 import { NewShopSheet } from '@/components/shopping/shop-sheets';
 import { SortableCard } from '@/components/shopping/sortable';
-import { EYEBROW_SM, ShoppingPage, UndoToast } from '@/components/shopping/ui';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
@@ -50,7 +50,7 @@ export default function YourShops({
             ]}
         >
             <Head title={t('shopping.your_shops')} />
-            <ShoppingPage className="gap-[22px]" back="/m/shopping/settings" title={t('shopping.your_shops')}>
+            <ModulePage className="gap-[22px]" back="/m/shopping/settings" title={t('shopping.your_shops')}>
                 <section className="flex flex-col gap-2">
                     {shops.length > 1 && <h2 className={EYEBROW_SM}>{t('shopping.drag_to_reorder')}</h2>}
                     <SortableCard
@@ -72,7 +72,7 @@ export default function YourShops({
                     />
                     <p className="text-muted-foreground text-[13px] leading-[18px]">{t('shopping.remove_shop_hint')}</p>
                 </section>
-            </ShoppingPage>
+            </ModulePage>
             {toast && (
                 <div className="fixed inset-x-0 bottom-[max(1.75rem,calc(0.5rem+env(safe-area-inset-bottom)))] z-30 md:bottom-6 md:left-(--sidebar-width)">
                     <div className="mx-auto w-full max-w-2xl px-4">

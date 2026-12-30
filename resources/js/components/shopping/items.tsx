@@ -1,8 +1,8 @@
-import { Check, CircleCheck, type LucideIcon } from 'lucide-react';
+import { Check, CircleCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { MemberAvatar } from '@/components/member-avatar';
-import { CARD, EYEBROW, LINES } from '@/components/shopping/ui';
+import { CARD, GroupLabel, LINES } from '@/components/module-ui';
 import { useOptimistic } from '@/hooks/use-optimistic';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
@@ -170,14 +170,5 @@ export function ItemGroups({
                 </section>
             )}
         </>
-    );
-}
-
-function GroupLabel({ icon: Icon, name, count, muted }: { icon: LucideIcon; name: string; count: number; muted?: boolean }) {
-    return (
-        <h2 className={`${EYEBROW} flex items-center gap-2 px-1`}>
-            <Icon className="size-[15px] shrink-0" /> <span className="min-w-0 truncate">{name}</span>
-            <span className={cn('ml-auto tracking-normal tabular-nums', !muted && 'text-primary')}>{count}</span>
-        </h2>
     );
 }

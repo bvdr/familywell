@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Plus } from 'lucide-react';
 import { type ReactNode } from 'react';
 
-import { CARD } from '@/components/shopping/ui';
+import { CARD } from '@/components/module-ui';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 

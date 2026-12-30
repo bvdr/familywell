@@ -18,10 +18,11 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import { DuplicateWarning } from '@/components/duplicate-warning';
+import { ListPickSheet } from '@/components/list-sheets';
+import { ChoiceSheet, Cta, DetailsToggle, NameField, Sheet, SheetCard, SheetRow } from '@/components/module-ui';
 import { type ItemsApi } from '@/components/shopping/items';
-import { ListPickSheet } from '@/components/shopping/list-sheets';
-import { NameField, ShopPicker } from '@/components/shopping/shop-sheets';
-import { ChoiceSheet, Cta, DetailsToggle, Sheet, SheetCard, SheetRow } from '@/components/shopping/ui';
+import { shoppingKind } from '@/components/shopping/list-kind';
+import { ShopPicker } from '@/components/shopping/shop-sheets';
 import { Button } from '@/components/ui/button';
 import { appLocale, useT, type TFn } from '@/lib/i18n';
 import { aisleIcon, aislesOf, bumpQuantity, normalizeItemName, shopOf, type Catalog, type Item, type ListRef } from '@/lib/shopping';
@@ -195,7 +196,7 @@ export function ItemSheet({
     };
     const dueText = draft.due
         ? new Date(`${draft.due}T12:00`).toLocaleDateString(appLocale(), { weekday: 'short', month: 'short', day: 'numeric' })
-        : t('shopping.none');
+        : t('lists.none');
 
     return (
         <>
@@ -208,7 +209,7 @@ export function ItemSheet({
                     warning && !editing ? (
                         <DuplicateWarning message={warning}>
                             <Button size="sm" disabled={adding} onClick={() => add(true)}>
-                                {t('shopping.add_anyway')}
+                                {t('lists.add_anyway')}
                             </Button>
                             {dup && bumped !== null && (
                                 <Button
@@ -289,8 +290,8 @@ export function ItemSheet({
                         <SheetCard>
                             <SheetRow
                                 icon={ListChecks}
-                                label={t('shopping.list_label')}
-                                value={list?.name ?? t('shopping.none')}
+                                label={t('lists.list_label')}
+                                value={list?.name ?? t('lists.none')}
                                 strong={!!list}
                                 onClick={() => setSub('list')}
                             />
@@ -320,7 +321,7 @@ export function ItemSheet({
                                     <button
                                         type="button"
                                         onClick={() => set({ due: '' })}
-                                        aria-label={t('shopping.clear')}
+                                        aria-label={t('lists.clear')}
                                         className="bg-surface text-primary relative flex size-8 shrink-0 items-center justify-center rounded-full"
                                     >
                                         <X className="size-4" />
@@ -330,7 +331,7 @@ export function ItemSheet({
                             <SheetRow icon={Ruler} label={t('shopping.unit')}>
                                 <span className="bg-border text-primary relative ml-auto flex h-[31px] min-w-0 items-center gap-1.5 rounded-[10px] px-3 text-sm font-semibold">
                                     {!unitPicked && unit && <Sparkles className="text-muted-foreground size-[13px] shrink-0" />}
-                                    <span className="truncate first-letter:uppercase">{unit ? unitText(t, unit, 1) : t('shopping.none')}</span>
+                                    <span className="truncate first-letter:uppercase">{unit ? unitText(t, unit, 1) : t('lists.none')}</span>
                                     <ChevronsUpDown className="text-muted-foreground size-3.5 shrink-0" />
                                     <select
                                         value={unit}
@@ -342,7 +343,7 @@ export function ItemSheet({
                                         aria-label={t('shopping.unit')}
                                         className="absolute inset-0 size-full cursor-pointer text-base opacity-0"
                                     >
-                                        <option value="">{t('shopping.none')}</option>
+                                        <option value="">{t('lists.none')}</option>
                                         {/* Words someone typed or said ("gallon") stay a choice of their own. */}
                                         {unit && !isUnit(unit) && <option value={unit}>{unit}</option>}
                                         {UNITS.map((u) => (
@@ -359,7 +360,7 @@ export function ItemSheet({
                                 <SheetRow
                                     icon={UserRound}
                                     label={t('shopping.for_label')}
-                                    value={people.find((m) => m.id === draft.assignedTo)?.name ?? t('shopping.anyone')}
+                                    value={people.find((m) => m.id === draft.assignedTo)?.name ?? t('lists.anyone')}
                                     onClick={() => setSub('who')}
                                 />
                             )}
@@ -370,7 +371,7 @@ export function ItemSheet({
                                     onChange={(e) => set({ note: e.target.value })}
                                     maxLength={255}
                                     placeholder={t('shopping.note_hint')}
-                                    aria-label={t('shopping.note_label')}
+                                    aria-label={t('lists.note_label')}
                                     className="text-primary placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[15px]"
                                 />
                             </label>
@@ -394,7 +395,8 @@ export function ItemSheet({
             <ListPickSheet
                 open={sub === 'list'}
                 onClose={() => setSub(null)}
-                catalog={{ ...catalog, lists }}
+                kind={shoppingKind(catalog)}
+                lists={lists}
                 value={draft.listId}
                 onPick={(l) => {
                     if (l) setNewList(l);
@@ -422,7 +424,7 @@ export function ItemSheet({
                 onClose={() => setSub(null)}
                 title={t('shopping.for_label')}
                 value={draft.assignedTo}
-                options={[{ value: null as number | null, label: t('shopping.anyone') }, ...people.map((m) => ({ value: m.id, label: m.name }))]}
+                options={[{ value: null as number | null, label: t('lists.anyone') }, ...people.map((m) => ({ value: m.id, label: m.name }))]}
                 onPick={(assignedTo) => set({ assignedTo })}
             />
         </>

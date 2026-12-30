@@ -3,11 +3,24 @@ import { Check, ImageIcon, ImageUp, LayoutTemplate, Merge, Shapes, Trash2, Type 
 import { useEffect, useRef, useState } from 'react';
 
 import { downscale } from '@/components/add-just-say-it';
+import { IconSheet } from '@/components/list-sheets';
+import {
+    CARD,
+    Cta,
+    EYEBROW_SM,
+    LINES,
+    ModulePage,
+    NameField,
+    QuietLink,
+    SaveFailed,
+    SetRow,
+    Sheet,
+    SheetCard,
+    SheetRow,
+} from '@/components/module-ui';
 import { ShopLogo } from '@/components/shopping/shop-logo';
-import { IconSheet, NameField, SaveFailed } from '@/components/shopping/shop-sheets';
 import { SortableCard } from '@/components/shopping/sortable';
 import { TemplateCards } from '@/components/shopping/templates';
-import { CARD, Cta, EYEBROW_SM, LINES, QuietLink, SetRow, Sheet, SheetCard, SheetRow, ShoppingPage } from '@/components/shopping/ui';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
 import { aisleIcon, callJson, similarShop, type Shop, type Template } from '@/lib/shopping';
@@ -100,18 +113,18 @@ export default function ShopAisles({
             ]}
         >
             <Head title={shop.name} />
-            <ShoppingPage
+            <ModulePage
                 className="gap-[22px]"
                 back="/m/shopping/settings/shops"
                 lead={<ShopLogo {...shop} className="size-8 rounded-[9px] text-sm" />}
                 title={shop.name}
             >
                 <div className={`${CARD} ${LINES}`}>
-                    <SetRow icon={Type} label={t('shopping.name_label')} value={shop.name} onClick={() => open('name')} />
+                    <SetRow icon={Type} label={t('lists.name_label')} value={shop.name} onClick={() => open('name')} />
                     <SetRow
                         icon={ImageIcon}
                         label={t('shopping.logo')}
-                        value={t(shop.logo ? 'shopping.change' : 'shopping.add')}
+                        value={t(shop.logo ? 'lists.change' : 'shopping.add')}
                         onClick={() => open('logo')}
                     />
                 </div>
@@ -175,12 +188,12 @@ export default function ShopAisles({
                         <p className="text-muted-foreground text-center text-[13px] leading-4">{t('shopping.delete_shop_sub')}</p>
                     </div>
                 </div>
-            </ShoppingPage>
+            </ModulePage>
 
             <Sheet
                 open={sheet === 'name'}
                 onOpenChange={(o) => !o && close()}
-                title={t('shopping.name_label')}
+                title={t('lists.name_label')}
                 autoFocusRef={nameRef}
                 footer={
                     <Cta onClick={saveName} disabled={!text.trim()}>
