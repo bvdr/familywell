@@ -246,6 +246,7 @@
         "page_todo": "Taak toevoegen",
         "page_maintenance": "Onderhoud toevoegen",
         "page_shopping_item": "Iets om te kopen toevoegen",
+        "page_task": "Taak toevoegen",
         "page_project_item": "Aan dit project toevoegen"
     }
 }

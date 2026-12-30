@@ -272,6 +272,7 @@
         "page_todo": "Adaugă un lucru de făcut",
         "page_maintenance": "Adaugă o revizie",
         "page_shopping_item": "Adaugă un produs de cumpărat",
+        "page_task": "Adaugă o sarcină",
         "page_project_item": "Adaugă la proiect"
     }
 }

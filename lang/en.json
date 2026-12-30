@@ -246,6 +246,7 @@
         "page_todo": "Add a to-do",
         "page_maintenance": "Add a maintenance schedule",
         "page_shopping_item": "Add an item to buy",
+        "page_task": "Add a task",
         "page_project_item": "Add to this project"
     }
 }

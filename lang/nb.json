@@ -246,6 +246,7 @@
         "page_todo": "Legg til en oppgave",
         "page_maintenance": "Legg til service",
         "page_shopping_item": "Legg til noe å kjøpe",
+        "page_task": "Legg til en oppgave",
         "page_project_item": "Legg til i prosjektet"
     }
 }

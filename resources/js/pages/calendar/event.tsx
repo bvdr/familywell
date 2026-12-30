@@ -300,7 +300,6 @@ export default function CalendarEvent({
                         family={members}
                         addUrl={`/m/calendar/events/${event.id}/tasks`}
                         taskUrl={(id) => `/m/calendar/tasks/${id}`}
-                        addons={false}
                         canEdit={canEdit}
                         addInputRef={addInputRef}
                     />

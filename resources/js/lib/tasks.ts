@@ -84,3 +84,53 @@ export function rhythmText(t: (key: string, params?: Record<string, string | num
     const s = m ? t(`recurring_todos.every_${m[2]}`, { count: Number(m[1]) }) : t(`recurring_todos.every_${v}`);
     return s.charAt(0).toLocaleLowerCase(appLocale()) + s.slice(1);
 }
+
+// ---- The Tasks pages (design wS3ki): rows, the catalog their sheets choose from, and how rows are grouped -------------
+
+export type Task = {
+    id: number;
+    parentId: number | null;
+    title: string;
+    note: string | null;
+    done: boolean;
+    dueDate: string | null;
+    assignedTo: number | null; // null = Anyone
+    listId: number | null; // null = no list, straight in Tasks
+    listName: string | null;
+    createdBy: number;
+    createdAt: string | null;
+    // From the add-ons (task.serialize): the star and the repeat rhythm.
+    important?: boolean;
+    recurrence?: string | null;
+};
+export type TaskMember = { id: number; name: string };
+export type TaskListRef = { id: number; name: string; icon: string; people: number[] | null }; // people: null = the family
+export type TaskSort = 'date' | 'az' | 'added';
+export type TaskCatalog = {
+    lists: TaskListRef[]; // the ones this person can add to
+    members: TaskMember[];
+    defaults: { visibility: string; sort: TaskSort; cleanAfterDays: number };
+    hideDone: boolean;
+};
+
+/** Days from the family's today to a due date; negative = overdue. */
+const daysTo = (due: string) => Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${localToday()}T00:00:00Z`)) / 864e5);
+export const isOverdue = (due: string) => daysTo(due) < 0;
+
+/** The group a task is in on a list sorted by date. Overdue counts as today; "this week" is the next six days, so its weekday names are never ambiguous. */
+export const dueGroup = (due: string | null): 'today' | 'week' | 'later' => {
+    const n = due ? daysTo(due) : Infinity;
+    return n <= 0 ? 'today' : n <= 6 ? 'week' : 'later';
+};
+
+/** "Tomorrow", "Sat", "Nov 2": a due date under a row. Overdue says since when. */
+export function dueText(t: (key: string, params?: Record<string, string | number>) => string, due: string): string {
+    const n = daysTo(due);
+    if (n === 0 || n === 1) return cap(relativeWord(n, 'day'));
+    const day = new Date(`${due}T12:00:00`).toLocaleDateString(
+        appLocale(),
+        Math.abs(n) <= 6 ? { weekday: 'short' } : { month: 'short', day: 'numeric' },
+    );
+    return n < 0 ? t('tasks.since', { day }) : day;
+}
+export const cap = (s: string) => s.charAt(0).toLocaleUpperCase(appLocale()) + s.slice(1);
