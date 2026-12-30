@@ -16,14 +16,14 @@ class AddItem extends Tool
 
     protected string $name = 'shopping_add_item';
 
-    protected string $description = 'Use this when the user wants something put on a shopping list. The aisle is guessed automatically. If the same item is already on the list unbought it is still added, and `warning` says so, so you can tell the person or update the existing one. Optionally sets the shop to buy it at (`store`) and other shops that sell it (`alt_stores`).';
+    protected string $description = 'Use this when the user wants something to buy added to Shopping. Pass `list_id` to put it on a list; without it the item goes straight into Shopping, on no list. The aisle is guessed automatically. If the same item is already there unbought it is still added, and `warning` says so, so you can tell the person or update the existing one. Optionally sets the shop to buy it at (`store`) and other shops that sell it (`alt_stores`).';
 
     protected string $title = 'Add shopping item';
 
     public function schema(JsonSchema $schema): array
     {
         return [
-            'list_id' => $schema->integer()->description('Shopping list id, from shopping_list_shopping_lists.')->required(),
+            'list_id' => $schema->integer()->description('Shopping list id, from shopping_list_shopping_lists. Omit for an item on no list.'),
             'name' => $schema->string()->description('What to buy, e.g. "Milk".')->required(),
             'quantity' => $schema->string()->description('Free text, e.g. "2", "1 kg", "a bunch".'),
             'note' => $schema->string()->description('Short note, e.g. "lactose-free".'),
@@ -35,7 +35,7 @@ class AddItem extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $data = $request->validate([
-            'list_id' => ['required', 'integer'],
+            'list_id' => ['nullable', 'integer'],
             'name' => ['required', 'string', 'max:255'],
             'quantity' => ['nullable', 'string', 'max:60'],
             'note' => ['nullable', 'string', 'max:255'],
@@ -45,15 +45,15 @@ class AddItem extends Tool
             'alt_stores.*' => ['string', 'max:120'],
         ]);
         $user = $this->user();
-        $list = ShoppingData::list($user, $data['list_id'], true);
-        if (! $list) {
+        $list = isset($data['list_id']) ? ShoppingData::list($user, $data['list_id'], true) : null;
+        if (isset($data['list_id']) && ! $list) {
             return $this->notFound('List');
         }
 
         [$item, $dup] = ShoppingData::addItem($user, $list, $data);
 
         return Response::structured(ShoppingData::itemPayload($item->fresh()) + ($dup ? [
-            'warning' => "{$dup->name} was already on this list (item {$dup->id}".($dup->quantity ? ", quantity {$dup->quantity}" : '').').',
+            'warning' => "{$dup->name} was already there (item {$dup->id}".($dup->quantity ? ", quantity {$dup->quantity}" : '').').',
         ] : []));
     }
 }

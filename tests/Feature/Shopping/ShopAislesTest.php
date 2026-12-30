@@ -24,17 +24,17 @@ it('suggests a starting set from the brand or the name', function () {
         ->and(StoreTemplates::guess('Kaufland', 'kaufland'))->toBe('grocery');
 });
 
-it('adds a shop from Your shops straight onto its aisles, and remembers the set it started from', function () {
+it('starts a new shop with the aisles its name suggests, without asking, and can replace them', function () {
     [$user, $family] = aislesFamily();
     $this->actingAs($user)->withSession(['active_family_id' => $family->id]);
 
-    $r = $this->post('/m/shopping/shops', ['name' => 'Dedeman', 'pick_aisles' => true]);
+    $r = $this->post('/m/shopping/shops', ['name' => 'Dedeman']);
     CurrentFamily::set($family->id);
     $shop = ShoppingShop::where('name', 'Dedeman')->firstOrFail();
-    $r->assertRedirect("/m/shopping/shops/{$shop->id}/aisles?pick=1");
+    $r->assertRedirect();
 
-    $this->get("/m/shopping/shops/{$shop->id}/aisles?pick=1")->assertInertia(fn ($p) => $p->component('shopping/shop-aisles')
-        ->where('suggested', 'bricolage')->where('pick', true)->where('shop.template', 'grocery')->has('aisles', 9));
+    $this->get("/m/shopping/shops/{$shop->id}/aisles")->assertInertia(fn ($p) => $p->component('shopping/shop-aisles')
+        ->where('suggested', 'bricolage')->where('shop.template', 'bricolage'));
 
     $this->postJson("/m/shopping/shops/{$shop->id}/aisles/template", ['template' => 'bricolage'])->assertOk();
     expect($shop->fresh()->template)->toBe('bricolage');

@@ -22,6 +22,16 @@ class ShoppingSetting extends Model
     // Same as the columns' defaults, so a family with no row yet reads the same as a fresh one.
     protected $attributes = ['sort' => 'aisle', 'bought' => 'sink', 'ai_sort' => true, 'warn_duplicates' => true, 'keep_awake' => true, 'auto_clean' => true, 'clean_after_days' => 7];
 
+    /**
+     * "Hide bought items" (S3): bought ones move below the list, faded; off, they stay in their aisle. One switch for
+     * every list, on by default. Kept in the old `bought` column: 'stay' is off, and the two former choices ('sink',
+     * the default, and 'hide') both read as on, so no family's setting had to be rewritten.
+     */
+    public function hidesBought(): bool
+    {
+        return $this->bought !== 'stay';
+    }
+
     /** The family's row, created on first need (family_id set explicitly, like SpendSetting::current). */
     public static function current(?int $familyId = null): self
     {

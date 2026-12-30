@@ -19,7 +19,7 @@ class Search extends Tool
 
     protected ?string $app = 'shopping';
 
-    protected string $description = 'Use this when the user asks whether something is already on a shopping list (e.g. "is milk on any list?"). Searches items across every list this person can see. Read-only.';
+    protected string $description = 'Use this when the user asks whether something is already on a shopping list (e.g. "is milk on any list?"). Searches the items on every list this person can see and those on no list (list_id null). Read-only.';
 
     protected string $title = 'Search shopping items';
 
@@ -38,7 +38,7 @@ class Search extends Tool
         $userId = $this->user()->id;
 
         $query = ShoppingItem::query()->with('list')
-            ->whereHas('list', fn ($l) => $l->visibleTo($userId))
+            ->visibleTo($userId)
             ->where(fn ($w) => $w->whereLike('name', "%{$q}%")->orWhereLike('note', "%{$q}%"))
             ->when(! $request->get('include_bought'), fn ($b) => $b->where('bought', false))
             ->orderBy('bought')->orderByDesc('id');

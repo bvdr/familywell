@@ -9,10 +9,8 @@ use App\Support\Sharing\ShareAccess;
 use App\Support\Tenancy\CurrentFamily;
 use App\Support\Trash\Trash;
 use Illuminate\Database\Eloquent\Model;
-use Modules\Notifications\Notify;
 use Modules\Shopping\ShoppingItem;
 use Modules\Shopping\ShoppingList;
-use Modules\Shopping\ShoppingShop;
 
 // Shared lookups + payload shapes for the Shopping MCP tools. Access follows the web UI: anyone with a
 // role on a list may read it, an editor or owner may change it (ShareAccess::canView/canEdit, as ShoppingController
@@ -30,14 +28,16 @@ class ShoppingData
     /**
      * Add an item the way every path does (MCP shopping_add_item, the Add sheet's "Just say it"): a soft duplicate
      * check (warn, never block: returned as the second value), new store names promoted to shops so the Shops view
-     * stays complete, a push to the list's people, the realtime refresh. $data is already validated.
+     * stays complete (ShoppingItem's saving hook), a push to its people, the realtime refresh. No $list: the item goes
+     * straight into Shopping. $data is already validated.
      *
      * @return array{0: ShoppingItem, 1: ?ShoppingItem}
      */
-    public static function addItem(User $user, ShoppingList $list, array $data): array
+    public static function addItem(User $user, ?ShoppingList $list, array $data): array
     {
         $dup = ShoppingItem::activeDuplicate($list, $data['name']);
-        $item = $list->items()->create([
+        $item = ShoppingItem::create([
+            'shopping_list_id' => $list?->id,
             'name' => $data['name'],
             'quantity' => $data['quantity'] ?? null,
             'note' => $data['note'] ?? null,
@@ -48,11 +48,7 @@ class ShoppingData
             'alt_stores' => $data['alt_stores'] ?? null,
             'created_by' => $user->id,
         ]);
-        ShoppingShop::ensure($data['store'] ?? null);
-        foreach ($data['alt_stores'] ?? [] as $alt) {
-            ShoppingShop::ensure($alt);
-        }
-        Notify::toAccessOf($list, 'shopping', $user->id, $list->name, "{$user->name} added: {$item->name}", "/m/shopping/lists/{$list->id}");
+        $item->notifyPeople($user, "{$user->name} added: {$item->name}");
         self::changed();
 
         return [$item, $dup];
@@ -62,7 +58,7 @@ class ShoppingData
     {
         $item = ShoppingItem::with('list')->find((int) $id);
 
-        return $item && $item->list && self::list($user, $item->list->id, $edit) ? $item : null;
+        return $item && ($edit ? $item->editableBy($user) : ($item->shopping_list_id === null || self::list($user, $item->shopping_list_id))) ? $item : null;
     }
 
     public static function listPayload(ShoppingList $l): array
@@ -90,7 +86,7 @@ class ShoppingData
             'alt_stores' => $i->alt_stores ?? [],
             'bought' => $i->bought,
             'due_date' => $i->due_date?->toDateString(),
-            'url' => self::url("/m/shopping/lists/{$i->shopping_list_id}"),
+            'url' => self::url($i->path()),
         ];
     }
 

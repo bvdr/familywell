@@ -307,18 +307,17 @@ it('renames a shop and cascades the name across items', function () {
         ->and(ShoppingItem::withoutGlobalScopes()->where('name', 'Bananas')->first()->store)->toBe('Metro Cash & Carry');
 });
 
-it('adds an item from a shop page into the default list with the shop preset', function () {
+it('adds an item from a shop page with the shop preset, on no list', function () {
     [, $users] = shoppingFamily();
     actingAs($users[0])->post('/m/shopping/lists', ['name' => 'Weekend']);
     $list = ShoppingList::withoutGlobalScopes()->first();
     actingAs($users[0])->post("/m/shopping/lists/{$list->id}/items", ['name' => 'Milk', 'store' => 'Metro']);
     $shop = ShoppingShop::withoutGlobalScopes()->where('name', 'Metro')->first();
 
-    // No list_id -> lands in the user's default (most recent) list, with Metro preset as the store.
     actingAs($users[0])->post("/m/shopping/shops/{$shop->id}/items", ['name' => 'Cheese'])->assertRedirect();
 
     $item = ShoppingItem::withoutGlobalScopes()->where('name', 'Cheese')->first();
-    expect($item->store)->toBe('Metro')->and($item->shopping_list_id)->toBe($list->id);
+    expect($item->store)->toBe('Metro')->and($item->shopping_list_id)->toBeNull();
 });
 
 it('creates a shop from the Shops tab', function () {
@@ -327,35 +326,11 @@ it('creates a shop from the Shops tab', function () {
     expect(ShoppingShop::withoutGlobalScopes()->where('name', 'Lidl')->exists())->toBeTrue();
 });
 
-it('collects items with no shop into the No shop bucket', function () {
-    [, $users] = shoppingFamily();
-    // A storeless list: its items belong to no shop unless they set one of their own.
-    actingAs($users[0])->post('/m/shopping/lists', ['name' => 'Misc']);
-    $noStore = ShoppingList::withoutGlobalScopes()->where('name', 'Misc')->first();
-    actingAs($users[0])->post('/m/shopping/lists', ['name' => 'Groceries', 'store' => 'Metro']);
-    $withStore = ShoppingList::withoutGlobalScopes()->where('name', 'Groceries')->first();
-
-    actingAs($users[0])->post("/m/shopping/lists/{$noStore->id}/items", ['name' => 'Batteries']); // no shop
-    actingAs($users[0])->post("/m/shopping/lists/{$withStore->id}/items", ['name' => 'Milk']);     // inherits Metro
-
-    // The Shops tab counts exactly the one unassigned item.
-    actingAs($users[0])->get('/m/shopping/shops')->assertInertia(fn ($p) => $p->where('noShopCount', 1));
-
-    // The No shop page lists only that item, in virtual mode.
-    actingAs($users[0])->get('/m/shopping/shops/none')->assertInertia(fn ($p) => $p
-        ->where('virtual', true)
-        ->has('items', 1)
-        ->where('items.0.name', 'Batteries'));
-});
-
 it('sets a list shop, promoting it and making storeless items inherit it', function () {
     [, $users] = shoppingFamily();
     actingAs($users[0])->post('/m/shopping/lists', ['name' => 'Misc']);
     $list = ShoppingList::withoutGlobalScopes()->where('name', 'Misc')->first();
     actingAs($users[0])->post("/m/shopping/lists/{$list->id}/items", ['name' => 'Batteries']); // no own shop
-
-    // Before: the item belongs to no shop.
-    actingAs($users[0])->get('/m/shopping/shops')->assertInertia(fn ($p) => $p->where('noShopCount', 1));
 
     // Set the list's shop via the edit drawer's PATCH.
     actingAs($users[0])->patch("/m/shopping/lists/{$list->id}", ['store' => 'Kaufland'])->assertRedirect();
@@ -363,7 +338,6 @@ it('sets a list shop, promoting it and making storeless items inherit it', funct
     // The store became a real shop, and the storeless item inherited it (out of the No shop bucket).
     expect(ShoppingShop::withoutGlobalScopes()->where('name', 'Kaufland')->exists())->toBeTrue();
     actingAs($users[0])->get('/m/shopping/shops')->assertInertia(fn ($p) => $p
-        ->where('noShopCount', 0)
         ->where('shops', fn ($shops) => collect($shops)->firstWhere('name', 'Kaufland')['toBuy'] === 1));
 });
 
@@ -386,11 +360,11 @@ it('shows built-in aisle names in the viewer locale without touching stored data
 
     // Virtual default set (no rows yet).
     actingAs($users[0])->get("/m/shopping/lists/{$list->id}")
-        ->assertInertia(fn ($p) => $p->where('defaultAisles.0.slug', 'produce')
-            ->where('defaultAisles.0.name', 'Obst & Gemüse')
-            ->where('defaultAisles.1.name', 'Milch & Eier')
-            ->where('defaultAisles.2.name', 'Backwaren')
-            ->where('defaultAisles.3.name', 'Vorrat'));
+        ->assertInertia(fn ($p) => $p->where('catalog.defaultAisles.0.slug', 'produce')
+            ->where('catalog.defaultAisles.0.name', 'Obst & Gemüse')
+            ->where('catalog.defaultAisles.1.name', 'Milch & Eier')
+            ->where('catalog.defaultAisles.2.name', 'Backwaren')
+            ->where('catalog.defaultAisles.3.name', 'Vorrat'));
 
     // Materialised rows keep English in the DB; the editor payload is translated, a custom rename is not.
     $res = actingAs($users[0])->postJson("/m/shopping/lists/{$list->id}/aisles/ensure")->assertOk();

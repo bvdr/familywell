@@ -3,6 +3,7 @@
 namespace Modules\Shopping;
 
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,20 +21,32 @@ class CleanBoughtItems extends Command
     {
         $settings = DB::table('shopping_settings')->get()->keyBy('family_id');
         $moved = 0;
-        foreach (ShoppingList::withoutGlobalScopes()->get(['id', 'family_id', 'clean_after_days']) as $list) {
-            $family = $settings[$list->family_id] ?? null;
-            // Lists in a family with no settings row yet follow the defaults (on, 7 days).
-            $days = $list->clean_after_days ?? (($family->auto_clean ?? true) ? ($family->clean_after_days ?? 7) : 0);
+        // Families with no settings row yet follow the defaults (on, 7 days).
+        $default = function (int $familyId) use ($settings): int {
+            $family = $settings[$familyId] ?? null;
+
+            return ($family->auto_clean ?? true) ? ($family->clean_after_days ?? 7) : 0;
+        };
+        $clean = function (Builder $items, int $days) use (&$moved) {
             if ($days < 1) {
-                continue;
+                return;
             }
             // Through the model, one by one: SoftDeletes + CascadesTrash keep Recently deleted and restore right.
-            ShoppingItem::withoutGlobalScopes()->where('shopping_list_id', $list->id)->where('bought', true)
-                ->where('bought_at', '<', now()->subDays($days))
-                ->each(function (ShoppingItem $item) use (&$moved) {
+            // eachById, not each: deleting while paging by offset would skip rows past the first thousand. The family
+            // scope is off (no active family here) but the trash scope stays, or trashed items would be trashed again.
+            $items->where('bought', true)->where('bought_at', '<', now()->subDays($days))
+                ->eachById(function (ShoppingItem $item) use (&$moved) {
                     $item->delete();
                     $moved++;
                 });
+        };
+        // "Nothing in them is cleaned up" (S3a): archived lists are left alone.
+        foreach (ShoppingList::withoutGlobalScope('family')->whereNull('archived_at')->get(['id', 'family_id', 'clean_after_days']) as $list) {
+            $clean(ShoppingItem::withoutGlobalScope('family')->where('shopping_list_id', $list->id), $list->clean_after_days ?? $default($list->family_id));
+        }
+        // Items on no list follow the family's setting.
+        foreach (ShoppingItem::withoutGlobalScope('family')->whereNull('shopping_list_id')->where('bought', true)->distinct()->pluck('family_id') as $familyId) {
+            $clean(ShoppingItem::withoutGlobalScope('family')->whereNull('shopping_list_id')->where('family_id', $familyId), $default((int) $familyId));
         }
         $this->info("Moved {$moved} bought items to Recently deleted.");
 

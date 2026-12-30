@@ -31,8 +31,8 @@ class ShoppingServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // "Just say it" in the Add sheet (AddKinds): things to buy, or a whole new shopping list. Items go to the list
-        // on screen, else the list this person added to last, else their first list (else a new one); the card names
-        // that list up front (target). Already on the list (not bought) = merged, not added twice (design H2c).
+        // on screen, else wherever this person added last (a list, or no list), else their first list, else no list; the
+        // card names that list up front (target). Already on the list (not bought) = merged, not added twice (design H2c).
         // The lists this person can add to, in their order: what the reader may pick for `list`.
         $lists = fn (User $user) => ShoppingList::editableBy($user->id)->whereNull('archived_at')->orderBy('position');
         $pickList = function (User $user, AddContext $ctx, array $v = []) use ($lists): ?ShoppingList {
@@ -44,12 +44,17 @@ class ShoppingServiceProvider extends ServiceProvider
             }
             // A list the person named, or the heading of a photographed list ("Oana"): that existing list first.
             $named = filled($v['list'] ?? null) ? $lists($user)->whereRaw('lower(name) = ?', [mb_strtolower(trim((string) $v['list']))])->first() : null;
-            $lastList = ShoppingItem::where('created_by', $user->id)->latest('id')->value('shopping_list_id');
+            $here = $named ?? ($ctx->module === 'shopping' && $ctx->entityId ? ShoppingData::list($user, $ctx->entityId, true) : null);
+            if ($here) {
+                return $here;
+            }
+            $last = ShoppingItem::where('created_by', $user->id)->latest('id')->first(['id', 'shopping_list_id']);
+            if ($last && $last->shopping_list_id === null) {
+                return null; // someone who doesn't use lists keeps getting plain items
+            }
+            $lastList = $last ? ShoppingData::list($user, $last->shopping_list_id, true) : null;
 
-            return $named
-                ?? ($ctx->module === 'shopping' && $ctx->entityId ? ShoppingData::list($user, $ctx->entityId, true) : null)
-                ?? ($lastList ? ShoppingData::list($user, $lastList, true) : null)
-                ?? $lists($user)->first();
+            return $lastList && ! $lastList->archived_at ? $lastList : $lists($user)->first();
         };
         AddKinds::register('shopping_item', 'shopping', [
             'fields' => [
@@ -80,17 +85,16 @@ class ShoppingServiceProvider extends ServiceProvider
                     'quantity' => is_array($i) && filled($i['quantity'] ?? null) ? mb_substr(trim((string) $i['quantity']), 0, 60) : null,
                 ], (array) ($v['items'] ?? [])), fn ($i) => $i['name'] !== ''));
                 throw_if($items === [], ValidationException::withMessages(['items' => 'Nothing to buy was read.']));
-                $list = $pickList($user, $ctx, $v) ?? ShoppingList::createFor($user, ['name' => Translations::get('nav.shopping')]);
-                // An existing shop keeps its spelling ("lidl" -> "Lidl"), so it doesn't split into two shops.
-                $shop = mb_substr(trim((string) ($v['shop'] ?? '')), 0, 120);
-                $store = $shop === '' ? null : (ShoppingShop::whereRaw('lower(name) = ?', [mb_strtolower($shop)])->value('name') ?? $shop);
+                $list = $pickList($user, $ctx, $v); // null: straight into Shopping, no list needed
+                // An existing shop keeps its spelling ("lidl" -> "Lidl"): ShoppingItem's saving hook.
+                $store = mb_substr(trim((string) ($v['shop'] ?? '')), 0, 120) ?: null;
                 foreach ($items as $item) {
                     if (! ShoppingItem::activeDuplicate($list, $item['name'])) {
                         ShoppingData::addItem($user, $list, $item + $extra + ['store' => $store]);
                     }
                 }
 
-                return ['title' => implode(', ', array_column($items, 'name')), 'url' => "/m/shopping/lists/{$list->id}"];
+                return ['title' => implode(', ', array_column($items, 'name')), 'url' => $list ? "/m/shopping/lists/{$list->id}" : '/m/shopping'];
             },
         ]);
         AddKinds::register('shopping_list', 'shopping', [
@@ -112,7 +116,7 @@ class ShoppingServiceProvider extends ServiceProvider
             ],
             'save' => function (User $user, array $v) {
                 $data = Validator::validate(['name' => trim((string) ($v['name'] ?? ''))], ['name' => ['required', 'string', 'max:120']]);
-                $shop = ShoppingShop::whereRaw('lower(name) = ?', [mb_strtolower($data['name'])])->first() ?? ShoppingShop::create($data);
+                $shop = ShoppingShop::ensure($data['name']);
                 ShoppingData::changed();
 
                 return ['title' => $shop->name, 'url' => "/m/shopping/shops/{$shop->id}"];
@@ -122,12 +126,12 @@ class ShoppingServiceProvider extends ServiceProvider
 
         // "Your modules" tile: what's still to buy on the lists this person can see.
         DashboardSummaries::register('shopping', fn (int $userId) => ['key' => 'dashboard.sum_shopping', 'params' => [
-            'count' => ShoppingItem::where('bought', false)->whereHas('list', fn ($q) => $q->visibleTo($userId))->count(),
+            'count' => ShoppingItem::where('bought', false)->visibleTo($userId)->active()->count(),
         ]]);
         // Adding a ShoppingItem counts as using this module (paywall timing + the admin's progress bar).
         Engagement::track('shopping', ShoppingItem::class);
-        // Classic add's sub line ("last: bananas"): this person's newest item they can still see, through its list's sharing.
-        AddKinds::last('shopping', fn (User $u) => ShoppingItem::where('created_by', $u->id)->whereHas('list', fn ($q) => $q->visibleTo($u->id))->latest('id')->value('name'));
+        // Classic add's sub line ("last: bananas"): this person's newest item they can still see.
+        AddKinds::last('shopping', fn (User $u) => ShoppingItem::where('created_by', $u->id)->visibleTo($u->id)->latest('id')->value('name'));
 
         // MCP: tools an AI assistant can use on this module, gated by the `shopping:read` / `shopping:write`
         // scopes the person grants on the consent screen (see docs/mcp.md).
@@ -181,7 +185,7 @@ class ShoppingServiceProvider extends ServiceProvider
         });
 
         // Today / This Week: open grocery items given a due date, due through the end of this week,
-        // in a non-archived list the user can see.
+        // on no list or in a non-archived list the user can see.
         DashboardAgenda::register('shopping', function () {
             $userId = auth()->id();
             $familyId = CurrentFamily::id();
@@ -195,14 +199,13 @@ class ShoppingServiceProvider extends ServiceProvider
                 ->whereNotNull('due_date')
                 ->where('bought', false)
                 ->whereDate('due_date', '<=', $weekEnd)
-                ->with(['list.shareSetting', 'list.shares'])
+                ->visibleTo($userId)->active()
+                ->with('list')
                 ->get()
-                ->filter(fn (ShoppingItem $i) => $i->list && ! $i->list->archived_at
-                    && ($i->list->visibility() === 'family' || $i->list->shares->contains('user_id', $userId)))
                 ->map(fn (ShoppingItem $i) => [
                     'title' => $i->name,
-                    'subtitle' => $i->list->name,
-                    'href' => "/m/shopping/lists/{$i->shopping_list_id}",
+                    'subtitle' => $i->list?->name ?? Translations::get('nav.shopping'),
+                    'href' => $i->path(),
                     'icon' => 'shopping-cart',
                     'dueDate' => $i->due_date->toDateString(),
                     'toggleUrl' => "/m/shopping/items/{$i->id}", 'toggleBody' => ['bought' => true], // the dashboard tick sends this: set bought, never flip
@@ -217,7 +220,7 @@ class ShoppingServiceProvider extends ServiceProvider
         SearchSources::register('shopping', function (string $q, int $userId) {
             $rows = [];
             $items = SearchSources::ilike(
-                ShoppingItem::query()->with('list')->whereHas('list', fn ($l) => $l->visibleTo($userId)),
+                ShoppingItem::query()->with('list')->visibleTo($userId),
                 ['name', 'note'], $q
             )->orderByDesc('id')->limit(20)->get();
             foreach ($items as $item) {
@@ -227,7 +230,7 @@ class ShoppingServiceProvider extends ServiceProvider
                         $item->list?->name, $item->quantity,
                         Translations::get($item->bought ? 'search.bought' : 'search.to_buy'),
                     ]))),
-                    'href' => "/m/shopping/lists/{$item->shopping_list_id}", 'icon' => 'shopping-cart',
+                    'href' => $item->path(), 'icon' => 'shopping-cart',
                 ];
             }
             $lists = SearchSources::ilike(
@@ -274,13 +277,27 @@ class ShoppingServiceProvider extends ServiceProvider
                 Route::get('/settings/shops', [ShoppingController::class, 'yourShops'])->name('settings.shops');
                 Route::post('/shops/reorder', [ShoppingController::class, 'reorderShops'])->name('shops.reorder');
 
+                // Items on a list or on none: `list_id` in the body says which (the /lists/{list}/... ones below take the
+                // same handlers with the list in the URL). Literals before the {item} wildcard.
+                Route::post('/items', [ShoppingController::class, 'storeItem'])->name('items.add');
+                Route::post('/items/bulk', [ShoppingController::class, 'storeItems'])->name('items.add-many');
+                Route::post('/items/parse', [ShoppingController::class, 'parseVoice'])->middleware('throttle:20,1')->name('items.parse');
+                Route::post('/items/paste', [ShoppingController::class, 'parsePaste'])->middleware('throttle:20,1')->name('items.paste');
+                Route::get('/lists', [ShoppingController::class, 'listsIndex'])->name('lists.index');
+                Route::get('/archived', [ShoppingController::class, 'archivedLists'])->name('archived');
+
                 // Shops: the family's stores as first-class pages (aggregated cross-list view + aisles).
                 Route::get('/shops', [ShoppingController::class, 'shopsIndex'])->name('shops.index');
                 Route::post('/shops', [ShoppingController::class, 'storeShop'])->name('shops.store');
-                // Literal before the {shop} wildcard so "none" isn't route-model-bound as a shop id.
-                Route::get('/shops/none', [ShoppingController::class, 'shopNone'])->name('shops.none');
+                Route::get('/shops/guess-template', [ShoppingController::class, 'guessTemplate'])->name('shops.guess-template');
+                Route::post('/shops/unmerge', [ShoppingController::class, 'unmergeShop'])->name('shops.unmerge');
                 Route::get('/shops/{shop}', [ShoppingController::class, 'shopShow'])->name('shops.show');
                 Route::patch('/shops/{shop}', [ShoppingController::class, 'updateShop'])->name('shops.update');
+                Route::delete('/shops/{shop}', [ShoppingController::class, 'destroyShop'])->name('shops.destroy');
+                Route::post('/shops/{shop}/merge', [ShoppingController::class, 'mergeShop'])->name('shops.merge');
+                Route::get('/shops/{shop}/logo', [ShoppingController::class, 'shopLogo'])->name('shops.logo');
+                Route::post('/shops/{shop}/logo', [ShoppingController::class, 'storeShopLogo'])->name('shops.logo.store');
+                Route::delete('/shops/{shop}/logo', [ShoppingController::class, 'destroyShopLogo'])->name('shops.logo.destroy');
                 Route::post('/shops/{shop}/items', [ShoppingController::class, 'storeShopItem'])->name('shops.items.store');
                 Route::get('/shops/{shop}/aisles', [ShoppingController::class, 'shopAisles'])->name('shops.aisles');
                 Route::post('/shops/{shop}/aisles/ensure', [ShoppingController::class, 'ensureShopAisles'])->name('shops.aisles.ensure');
