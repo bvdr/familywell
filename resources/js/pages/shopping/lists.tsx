@@ -66,7 +66,52 @@ function NavCard({
     );
 }
 
-// Shopping (design S0 to S1b): one page with Items, Lists and Shops. It starts as a single Add item button; each tab joins
+// Nothing to buy yet (design S0): a drawing and a handwritten hint whose arrow ends at the tab bar's +. A computer has no
+// + down there, so it gets a button instead.
+function EmptyShopping({ onAdd }: { onAdd: () => void }) {
+    const t = useT();
+    return (
+        <div className="flex min-h-[calc(100dvh-16.625rem)] flex-col">
+            <div className="flex-1" />
+            {/* Dark mode: a thin light glow, or the basket's dark lines disappear into the page. */}
+            <img
+                src="/images/shopping/empty.webp"
+                alt=""
+                width={1050}
+                height={573}
+                className="mx-auto h-[200px] w-full max-w-[350px] object-contain dark:[filter:drop-shadow(0_0_0.6px_#f7f5ee)_drop-shadow(0_0_0.6px_#f7f5ee)]"
+            />
+            {/* On a phone the hint keeps its distance to the right edge, like the + does, so the arrow always starts at its end. */}
+            <p className="font-hand text-primary mt-3.5 mr-[85px] self-end text-right text-[28px] leading-[35px] font-bold text-balance md:mr-0 md:self-center md:text-center">
+                {t('shopping.add_first_item')}
+            </p>
+            <div className="relative flex-1">
+                {/* From the hint down to the +, however tall the screen: the line stretches, the arrowhead doesn't. Sideways phones have no room for it. */}
+                <div
+                    aria-hidden
+                    className="text-primary pointer-events-none absolute -top-6 right-0.5 -bottom-[49px] w-20 md:hidden [@media(max-height:560px)]:hidden"
+                >
+                    <svg viewBox="0 0 80 204" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" {...PEN}>
+                        <path d="M4 12c46-8 74 78 54 192" vectorEffect="non-scaling-stroke" />
+                    </svg>
+                    <svg viewBox="0 188 80 16" className="absolute inset-x-0 bottom-0 h-4 overflow-visible" {...PEN}>
+                        <path d="M52.5 189l5.5 15 10.3-12.3" />
+                    </svg>
+                </div>
+                <button
+                    type="button"
+                    onClick={onAdd}
+                    className="bg-primary text-primary-foreground mx-auto mt-5 hidden h-14 items-center gap-2.5 rounded-full px-7 text-[17px] font-bold md:flex"
+                >
+                    <Plus className="size-5" /> {t('shopping.add_item')}
+                </button>
+            </div>
+        </div>
+    );
+}
+const PEN = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+
+// Shopping (design S0 to S1b): one page with Items, Lists and Shops. It starts with a hint to add something; each tab joins
 // once there's something in it. Switching is client-side, so it's instant and the header never moves; the page reopens
 // on the tab used last unless the URL names one.
 export default function Shopping({
@@ -155,17 +200,7 @@ export default function Shopping({
                             onOpen={(item) => setTarget({ item })}
                         />
                         <PendingAdds />
-                        {api.items.length === 0 && (
-                            <div className="flex min-h-[calc(100dvh-16.625rem)] items-center justify-center">
-                                <button
-                                    type="button"
-                                    onClick={() => setTarget({})}
-                                    className="bg-primary text-primary-foreground flex h-14 items-center gap-2.5 rounded-full px-7 text-[17px] font-bold"
-                                >
-                                    <Plus className="size-5" /> {t('shopping.add_item')}
-                                </button>
-                            </div>
-                        )}
+                        {api.items.length === 0 && <EmptyShopping onAdd={() => setTarget({})} />}
                     </>
                 )}
 
