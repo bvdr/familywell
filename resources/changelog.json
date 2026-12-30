@@ -2,8 +2,31 @@
     {
         "version": "1.17",
         "date": "2026-12-30",
-        "items": [],
-        "fixes": ["Deleting your account works again: it no longer stops with an error when your family has an invitation or join link"]
+        "items": [
+            {
+                "module": "shopping",
+                "title": "Shopping without a list",
+                "text": "Just add what you need: a name is enough. Items shows everything the family has to buy, newest first. Put an item on a list or pick where to buy it when that helps, and Lists and Shops show up once you have some.",
+                "href": "/m/shopping"
+            },
+            {
+                "module": "shopping",
+                "title": "Everything to buy at one shop",
+                "text": "Open a shop to see what to get there from every list, in the order you walk its aisles. Shops find their logo and aisles from the name, and you can add your own logo.",
+                "href": "/m/shopping/shops"
+            },
+            {
+                "module": "shopping",
+                "title": "Merge shops you have twice",
+                "text": "Kaufland and Kaufland Militari? Open one in Your shops and merge it into the other. Its items move along, the old name still finds the shop, and Undo is right there.",
+                "href": "/m/shopping/settings/shops"
+            }
+        ],
+        "fixes": [
+            "Deleting your account works again: it no longer stops with an error when your family has an invitation or join link",
+            "Undo after ticking a shopping item puts it back even when you take a few seconds",
+            "Keep screen on in shop mode now really keeps the screen on"
+        ]
     },
     {
         "version": "1.16",

@@ -25,7 +25,7 @@ it('creates a list, adds items, warns on a duplicate, and reads them back', func
 
     // Soft duplicate check: still added, but the assistant is told.
     [$err, $again] = mcpTool($token, 'shopping_add_item', ['list_id' => $list['id'], 'name' => ' milk ']);
-    expect($err)->toBeFalse()->and($again['warning'])->toContain('Milk was already on this list');
+    expect($err)->toBeFalse()->and($again['warning'])->toContain('Milk was already there');
 
     [, $got] = mcpTool($token, 'shopping_get_list', ['list_id' => $list['id']]);
     expect($got['items'])->toHaveCount(2);
@@ -35,6 +35,24 @@ it('creates a list, adds items, warns on a duplicate, and reads them back', func
 
     [, $found] = mcpTool($token, 'shopping_search', ['query' => 'MILK']);
     expect($found['items'])->toHaveCount(2);
+});
+
+it('adds, finds, edits and trashes an item that is on no list', function () {
+    [, , $token] = shoppingToken();
+    [$err, $item] = mcpTool($token, 'shopping_add_item', ['name' => 'Batteries', 'store' => 'Lidl']);
+    expect($err)->toBeFalse()->and($item['list_id'])->toBeNull()->and($item['url'])->toEndWith('/m/shopping');
+
+    [, $lists] = mcpTool($token, 'shopping_list_shopping_lists');
+    expect($lists['lists'])->toBe([])->and($lists['items_without_a_list'][0]['name'])->toBe('Batteries');
+    [, $found] = mcpTool($token, 'shopping_search', ['query' => 'batter']);
+    expect($found['items'])->toHaveCount(1);
+
+    [, $upd] = mcpTool($token, 'shopping_update_item', ['item_id' => $item['id'], 'bought' => true]);
+    expect($upd['bought'])->toBeTrue();
+    [$err] = mcpTool($token, 'shopping_delete_item', ['item_id' => $item['id']]);
+    expect($err)->toBeFalse();
+    [, $back] = mcpTool($token, 'shopping_restore', ['type' => 'item', 'id' => $item['id']]);
+    expect($back['restored'])->toBeTrue()->and($back['url'])->toEndWith('/m/shopping');
 });
 
 it('ticks an item off as bought, firing the same hook as the app (Inventory restock)', function () {

@@ -11,8 +11,9 @@ function Drawer(props: React.ComponentProps<typeof DrawerPrimitive.Root>) {
 const DrawerTrigger = DrawerPrimitive.Trigger;
 const DrawerClose = DrawerPrimitive.Close;
 
+// The design's warm dim, not plain black: black turns the cream page behind a sheet grey.
 function DrawerOverlay({ className, ...props }: React.ComponentProps<typeof DrawerPrimitive.Overlay>) {
-    return <DrawerPrimitive.Overlay className={cn('fixed inset-0 z-50 bg-black/40', className)} {...props} />;
+    return <DrawerPrimitive.Overlay className={cn('fixed inset-0 z-50 bg-[#1a160a]/40', className)} {...props} />;
 }
 
 function DrawerContent({ className, children, ...props }: React.ComponentProps<typeof DrawerPrimitive.Content>) {

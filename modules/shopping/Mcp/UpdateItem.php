@@ -9,7 +9,6 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
-use Modules\Shopping\ShoppingShop;
 
 #[IsIdempotent]
 #[IsDestructive]
@@ -58,11 +57,6 @@ class UpdateItem extends Tool
 
         $wasBought = $item->bought;
         $item->update(array_intersect_key($data, array_flip(['name', 'quantity', 'note', 'bought', 'store', 'alt_stores'])));
-        // Promote any new store name to a shop so the Shops view stays complete, as the web UI does.
-        ShoppingShop::ensure($data['store'] ?? null);
-        foreach ($data['alt_stores'] ?? [] as $alt) {
-            ShoppingShop::ensure($alt);
-        }
         // "Shopping done" ping + Inventory restock hook, exactly as when ticked off in the app.
         $item->settleBought($wasBought, $this->user());
         ShoppingData::changed();

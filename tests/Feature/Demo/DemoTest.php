@@ -95,7 +95,7 @@ it('creates the flagged demo family with five members and every module filled', 
         ->and(User::where('email', DemoSeeder::OWNER_EMAIL)->value('id'))->toBe($demo->owner_id);
 
     $count = fn (string $table) => DB::table($table)->where('family_id', $demo->id)->count();
-    expect($count('shopping_lists'))->toBe(5)
+    expect($count('shopping_lists'))->toBe(8) // 5 family lists, a private one, 2 archived
         ->and($count('spending_spends'))->toBeGreaterThan(40)
         ->and($count('inventory_items'))->toBeGreaterThan(20)
         ->and($count('vehicles_vehicles'))->toBe(2)

@@ -1,4 +1,4 @@
-import { AudioLines, ClipboardPaste, Loader2, Mic, Minus, Plus, X } from 'lucide-react';
+import { AudioLines, Camera, ClipboardPaste, Loader2, Mic, Minus, Plus, X } from 'lucide-react';
 
 import { useT } from '@/lib/i18n';
 
@@ -25,7 +25,7 @@ export function VoiceReview({
     transcript,
     groups,
     count,
-    paste,
+    mode,
     adding,
     existing,
     onName,
@@ -41,7 +41,7 @@ export function VoiceReview({
     transcript: string | null;
     groups: ReviewGroup[];
     count: number;
-    paste: boolean;
+    mode: 'voice' | 'paste' | 'photo'; // where these came from: what "add more" goes back to
     adding: boolean;
     // For an on_list item: the quantity already on the list and what Bump would make it (null = can't bump free text).
     existing: (it: ReviewItem) => { quantity: string | null; bump: string | null } | null;
@@ -159,8 +159,14 @@ export function VoiceReview({
             <div className="space-y-3 px-5 pt-1 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
                 <div className="flex items-center justify-between px-1">
                     <button type="button" onClick={onAddMore} className="flex items-center gap-2.5 text-base font-semibold">
-                        {paste ? <ClipboardPaste className="size-5" /> : <Mic className="size-5" />}
-                        {t(paste ? 'shopping.add_more_by_paste' : 'shopping.add_more_by_voice')}
+                        {mode === 'photo' ? (
+                            <Camera className="size-5" />
+                        ) : mode === 'paste' ? (
+                            <ClipboardPaste className="size-5" />
+                        ) : (
+                            <Mic className="size-5" />
+                        )}
+                        {t(`shopping.add_more_by_${mode}`)}
                     </button>
                     <button type="button" onClick={onRedo} className="text-muted-foreground text-base font-medium">
                         {t('shopping.redo')}

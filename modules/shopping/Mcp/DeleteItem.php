@@ -8,7 +8,6 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
-use Modules\Notifications\Notify;
 
 #[IsDestructive]
 class DeleteItem extends Tool
@@ -37,7 +36,7 @@ class DeleteItem extends Tool
         }
 
         $item->delete();
-        Notify::toAccessOf($item->list, 'shopping', $user->id, $item->list->name, "{$user->name} removed: {$item->name}", "/m/shopping/lists/{$item->shopping_list_id}");
+        $item->notifyPeople($user, "{$user->name} removed: {$item->name}");
         ShoppingData::changed();
 
         return Response::structured(['deleted' => true, 'type' => 'item', 'id' => $item->id] + ShoppingData::trashInfo($item));

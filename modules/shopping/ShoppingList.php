@@ -2,16 +2,14 @@
 
 namespace Modules\Shopping;
 
-use App\Events\ShoppingChanged;
 use App\Models\User;
-use App\Support\Realtime;
 use App\Support\Sharing\Shareable;
 use App\Support\Tenancy\BelongsToFamily;
+use App\Support\Tenancy\CurrentFamily;
 use App\Support\Trash\CascadesTrash;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Modules\Notifications\Notify;
 
 class ShoppingList extends Model
 {
@@ -26,8 +24,19 @@ class ShoppingList extends Model
 
     protected $table = 'shopping_lists';
 
-    // sort / bought / clean_after_days: the list's own choices in List settings (S2b, S2c); null = the family's default.
-    protected $fillable = ['name', 'store', 'color', 'icon', 'archived_at', 'position', 'created_by', 'sort', 'bought', 'clean_after_days'];
+    // sort / clean_after_days: the list's own choices in Edit list (S2b, S2c); null = the family's default. The `bought`
+    // column is no longer read: Hide bought is one switch for every list now (S3, ShoppingSetting::hidesBought).
+    protected $fillable = ['name', 'store', 'color', 'icon', 'archived_at', 'position', 'created_by', 'sort', 'clean_after_days'];
+
+    // The list's default shop in the family's own spelling, a merged shop's old name included (see ShoppingItem).
+    protected static function booted(): void
+    {
+        static::saving(function (self $list) {
+            if ($list->isDirty('store') && CurrentFamily::id()) {
+                $list->store = ShoppingShop::ensure($list->store)?->name;
+            }
+        });
+    }
 
     protected $casts = ['archived_at' => 'datetime', 'clean_after_days' => 'integer'];
 
@@ -49,7 +58,6 @@ class ShoppingList extends Model
             'icon' => $attrs['icon'] ?? 'cart',
             'created_by' => $user->id,
         ]);
-        ShoppingShop::ensure($attrs['store'] ?? null);
         $list->shares()->create(['user_id' => $user->id, 'role' => 'owner']);
         if ($visibility) {
             $list->setVisibility($visibility);
@@ -79,28 +87,9 @@ class ShoppingList extends Model
         return $list;
     }
 
-    /**
-     * Add several items at once (the web bulk add, a recipe's ingredients), with ONE summary push to the
-     * people on the list instead of one per item, and one realtime refresh. Each item still goes through
-     * ShoppingItem's `created` hook (aisle guess).
-     *
-     * @param  list<array{name: string, quantity?: ?string, department?: ?string, note?: ?string}>  $items
-     */
+    /** Add several items at once, with one push to the list's people. See ShoppingItem::addMany. */
     public function addItems(User $by, array $items): void
     {
-        foreach (array_values($items) as $i => $item) {
-            $this->items()->create([
-                'name' => $item['name'],
-                'quantity' => $item['quantity'] ?? null,
-                'department' => $item['department'] ?? 'other',
-                'note' => $item['note'] ?? null,
-                'position' => $i,
-                'created_by' => $by->id,
-            ]);
-        }
-
-        $n = count($items);
-        Notify::toAccessOf($this, 'shopping', $by->id, $this->name, "{$by->name} added {$n} items", route('shopping.show', $this, false));
-        Realtime::broadcast(new ShoppingChanged((int) $this->family_id));
+        ShoppingItem::addMany($by, $this, $items);
     }
 }

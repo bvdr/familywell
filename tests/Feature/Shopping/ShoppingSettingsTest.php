@@ -30,7 +30,7 @@ it('saves Shopping settings and starts new lists with the default shop', functio
     expect($s->default_shop)->toBe('Lidl')->and($s->sort)->toBe('az')->and($s->warn_duplicates)->toBeFalse()->and($s->clean_after_days)->toBe(14);
 
     $this->patch('/m/shopping/settings', ['clean_after_days' => 5])->assertSessionHasErrors('clean_after_days');
-    $this->get('/m/shopping')->assertInertia(fn ($p) => $p->where('defaultShop', 'Lidl'));
+    $this->get('/m/shopping')->assertInertia(fn ($p) => $p->where('catalog.defaults.shop', 'Lidl'));
 });
 
 it('adds a duplicate without asking when the warning is off', function () {
@@ -81,17 +81,17 @@ it('lists your shops in their dragged order', function () {
         ->where('shops.0.name', 'Lidl')->where('shops.0.logo', '/brands/lidl.png')->where('shops.1.name', 'Kaufland'));
 });
 
-it('saves a list\'s own sort, bought and auto-clean, and null goes back to the family default (S2b, S2c)', function () {
+it('saves a list\'s own sort and auto-clean, and null goes back to the family default (S2b, S2c)', function () {
     shoppingSettingsUser();
     ShoppingSetting::current()->update(['sort' => 'az', 'clean_after_days' => 3]);
     $list = ShoppingList::createFor(auth()->user(), ['name' => 'Weekly']);
 
     $this->get("/m/shopping/lists/{$list->id}")->assertInertia(fn ($p) => $p
         ->where('list.sort', null)->where('list.cleanAfterDays', null)
-        ->where('defaults.sort', 'az')->where('defaults.cleanAfterDays', 3));
+        ->where('catalog.defaults.sort', 'az')->where('catalog.defaults.cleanAfterDays', 3));
 
-    $this->patch("/m/shopping/lists/{$list->id}", ['sort' => 'added', 'bought' => 'hide', 'clean_after_days' => 0])->assertSessionHasNoErrors();
-    expect($list->fresh()->only(['sort', 'bought', 'clean_after_days']))->toBe(['sort' => 'added', 'bought' => 'hide', 'clean_after_days' => 0]);
+    $this->patch("/m/shopping/lists/{$list->id}", ['sort' => 'added', 'clean_after_days' => 0])->assertSessionHasNoErrors();
+    expect($list->fresh()->only(['sort', 'clean_after_days']))->toBe(['sort' => 'added', 'clean_after_days' => 0]);
 
     $this->patch("/m/shopping/lists/{$list->id}", ['clean_after_days' => null, 'sort' => null])->assertSessionHasNoErrors();
     expect($list->fresh()->clean_after_days)->toBeNull()->and($list->fresh()->sort)->toBeNull();
@@ -107,4 +107,27 @@ it('clears a list\'s bought items now, into Recently deleted', function () {
     $this->post("/m/shopping/lists/{$list->id}/clear-bought")->assertRedirect();
     expect($list->items()->pluck('name')->all())->toBe(['Milk'])
         ->and(ShoppingItem::onlyTrashed()->where('name', 'Eggs')->exists())->toBeTrue();
+});
+
+it('hides bought items for every list with one switch, on by default (S3)', function () {
+    shoppingSettingsUser();
+    $this->get('/m/shopping')->assertInertia(fn ($p) => $p->where('catalog.hideBought', true));
+    // The two choices families had before both mean on, so nobody's lists change by themselves.
+    ShoppingSetting::current()->update(['bought' => 'hide']);
+    $this->get('/m/shopping/settings')->assertInertia(fn ($p) => $p->where('settings.hide_bought', true));
+
+    $this->patch('/m/shopping/settings', ['hide_bought' => false])->assertRedirect();
+    $this->get('/m/shopping')->assertInertia(fn ($p) => $p->where('catalog.hideBought', false));
+});
+
+it('leaves archived lists alone and cleans items on no list by the family setting (S3a)', function () {
+    shoppingSettingsUser();
+    $archived = ShoppingList::createFor(auth()->user(), ['name' => 'Old']);
+    $archived->update(['archived_at' => now()]);
+    $kept = $archived->items()->create(['created_by' => auth()->id(), 'name' => 'Kept', 'bought' => true]);
+    $gone = ShoppingItem::create(['created_by' => auth()->id(), 'name' => 'Gone', 'bought' => true]);
+    ShoppingItem::query()->toBase()->update(['bought_at' => now()->subDays(8)]);
+
+    $this->artisan('shopping:clean-bought')->assertSuccessful();
+    expect($kept->fresh()->trashed())->toBeFalse()->and($gone->fresh()->trashed())->toBeTrue();
 });

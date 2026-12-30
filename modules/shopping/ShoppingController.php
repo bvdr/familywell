@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\EntityVisit;
 use App\Models\Family;
 use App\Models\User;
+use App\Support\Media\StoredImage;
 use App\Support\Realtime;
 use App\Support\Sharing\ShareAccess;
 use App\Support\Tenancy\CurrentFamily;
@@ -16,29 +17,29 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Notifications\Notify;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ShoppingController extends Controller
 {
     public function __construct(private ShareAccess $access) {}
 
-    // Module-level settings (e.g. the voice dictation language). The settings themselves are a
-    // per-device client preference (localStorage), so the page needs no server payload today.
-    // Shopping settings (design S1d): your shops, what new lists start with, the helpers, clean-up, archive.
+    // Shopping settings (design S3): your shops, what new lists start with, the helpers, bought items, archive. The
+    // voice language is per device (localStorage), so it isn't in the payload.
     public function settings(Request $request): Response
     {
-        [$accessible] = $this->accessibleLists($request->user()->id);
+        $settings = ShoppingSetting::current();
 
         return Inertia::render('shopping/settings', [
-            'settings' => ShoppingSetting::current()->only(['default_shop', 'sort', 'bought', 'ai_sort', 'warn_duplicates', 'keep_awake', 'auto_clean', 'clean_after_days']),
+            'settings' => ['hide_bought' => $settings->hidesBought()] + $settings->only(['default_shop', 'sort', 'ai_sort', 'warn_duplicates', 'keep_awake', 'auto_clean', 'clean_after_days']),
             'shops' => ShoppingShop::orderBy('position')->orderBy('name')->pluck('name'),
-            'archived' => ShoppingList::whereNotNull('archived_at')->count(),
+            'archived' => ShoppingList::visibleTo($request->user()->id)->whereNotNull('archived_at')->count(),
             'aiEnabled' => AisleGuesser::configured(),
-            'lists' => $accessible->count(),
         ]);
     }
 
@@ -47,33 +48,34 @@ class ShoppingController extends Controller
         $data = $request->validate([
             'default_shop' => ['sometimes', 'nullable', 'string', 'max:120'],
             'sort' => ['sometimes', 'in:aisle,az,added'],
-            'bought' => ['sometimes', 'in:sink,hide'],
+            'hide_bought' => ['sometimes', 'boolean'],
             'ai_sort' => ['sometimes', 'boolean'],
             'warn_duplicates' => ['sometimes', 'boolean'],
             'keep_awake' => ['sometimes', 'boolean'],
             'auto_clean' => ['sometimes', 'boolean'],
             'clean_after_days' => ['sometimes', 'integer', 'in:1,3,7,14,30'],
         ]);
+        if (array_key_exists('hide_bought', $data)) {
+            $data['bought'] = $data['hide_bought'] ? 'sink' : 'stay'; // see ShoppingSetting::hidesBought
+            unset($data['hide_bought']);
+        }
         ShoppingSetting::current()->update($data);
+        // Hide bought and Sort change what every open list shows.
+        Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
         return back();
     }
 
-    // Your shops (design S1e): every shop with its logo and how many lists use it; drag sets their order.
+    // Your shops (design S3b): every shop with what's left to buy there; drag sets their order. `merged` is set right
+    // after a merge (S3c), for the "Merged into Kaufland · Undo" toast.
     public function yourShops(Request $request): Response
     {
-        [$accessible] = $this->accessibleLists($request->user()->id);
-        $perShop = $accessible->countBy('store');
-        $default = ShoppingSetting::current()->default_shop;
+        $toBuy = $this->shopCounts($this->visibleItems($request->user()->id));
 
         return Inertia::render('shopping/your-shops', [
-            'shops' => ShoppingShop::orderBy('position')->orderBy('name')->get()->map(fn (ShoppingShop $s) => [
-                'id' => $s->id,
-                'name' => $s->name,
-                'logo' => $s->logoUrl(),
-                'lists' => $perShop[$s->name] ?? 0,
-                'isDefault' => $default !== null && mb_strtolower($default) === mb_strtolower($s->name),
-            ])->values(),
+            'shops' => $this->shops()->map(fn (ShoppingShop $s) => $this->presentShop($s) + ['toBuy' => $toBuy[$s->name]['toBuy'] ?? 0])->values(),
+            'templates' => $this->templates(), // for Add a shop's Aisles row
+            'merged' => session('shopping.merged'),
         ]);
     }
 
@@ -93,93 +95,111 @@ class ShoppingController extends Controller
     // everything you need at that shop across every list you can reach, grouped by the shop's aisles.
     // ---------------------------------------------------------------------------------------------
 
-    /** @return array{0: Collection<int,ShoppingList>, 1: Collection<int,ShoppingList>} */
-    private function accessibleLists(int $userId): array
+    /** @return Collection<int, ShoppingList> the lists $userId can see, archived ones out */
+    private function accessibleLists(int $userId): Collection
     {
-        $lists = ShoppingList::with(['shareSetting', 'shares'])
-            ->whereNull('archived_at')->get()
-            ->filter(fn (ShoppingList $l) => $l->visibility() === 'family' || $l->shares->contains('user_id', $userId))
-            ->values();
+        return ShoppingList::visibleTo($userId)->whereNull('archived_at')->with(['shareSetting', 'shares'])
+            ->orderBy('position')->latest()->get();
+    }
 
-        return [$lists, $lists->keyBy('id')];
+    /** Every item $userId can see that isn't on an archived list, newest first, with its list. */
+    private function visibleItems(int $userId): Collection
+    {
+        return ShoppingItem::visibleTo($userId)->active()->with('list:id,name,store')->latest('id')->get();
+    }
+
+    /** @return Collection<int, ShoppingShop> in the family's order (drag in Your shops, S3b), then A-Z */
+    private function shops(): Collection
+    {
+        return once(fn () => ShoppingShop::orderBy('position')->orderBy('name')->get());
+    }
+
+    private function presentShop(ShoppingShop $s): array
+    {
+        return ['id' => $s->id, 'name' => $s->name, 'icon' => $s->icon, 'logo' => $s->logoUrl(), 'aliases' => $s->aliases ?? []];
     }
 
     // The shop names an item belongs to: its primary shop (own store, else the list's) plus every
     // "also available at" shop. Deduped, blanks dropped.
-    private function itemShops(ShoppingItem $item, Collection $listById): array
+    private function itemShops(ShoppingItem $item): array
     {
-        $primary = $item->store ?: ($listById[$item->shopping_list_id]->store ?? null);
-        $names = array_merge($primary ? [$primary] : [], $item->alt_stores ?? []);
-
-        return array_values(array_unique(array_filter($names)));
+        return array_values(array_unique(array_filter([$item->store ?: $item->list?->store, ...($item->alt_stores ?? [])])));
     }
 
-    // Same index page, opened on the Shops tab (used by deep links / the shop page's back button).
-    public function shopsIndex(Request $request): Response
+    /** @return array<string, array{total: int, toBuy: int}> per shop name, for "1 of 6 bought" / "5 to buy" */
+    private function shopCounts(Collection $items): array
     {
-        return Inertia::render('shopping/lists', $this->indexPayload($request->user()->id) + ['initialView' => 'shops']);
+        $out = [];
+        foreach ($items as $i) {
+            foreach ($this->itemShops($i) as $name) {
+                $out[$name] ??= ['total' => 0, 'toBuy' => 0];
+                $out[$name]['total']++;
+                $out[$name]['toBuy'] += $i->bought ? 0 : 1;
+            }
+        }
+
+        return $out;
     }
 
+    /**
+     * What the item sheet needs wherever it opens (Shopping, a list, a shop): the lists an item can go on, the shops,
+     * every shop's aisles, and what a new list or shop starts with.
+     */
+    private function catalog(User $user): array
+    {
+        $settings = ShoppingSetting::current();
+
+        return [
+            'lists' => ShoppingList::editableBy($user->id)->whereNull('archived_at')->with(['shareSetting', 'shares'])
+                ->orderBy('position')->latest()->get()->map(fn (ShoppingList $l) => [
+                    'id' => $l->id, 'name' => $l->name, 'icon' => $l->icon, 'store' => $l->store,
+                    // Who an item there can be for: null = the whole family, else the people the list is shared with.
+                    'people' => $l->visibility() === 'family' ? null : $l->shares->pluck('user_id')->values(),
+                ])->values(),
+            'shops' => $this->shops()->map(fn (ShoppingShop $s) => $this->presentShop($s))->values(),
+            'aisles' => (object) $this->aislesByShop(),
+            'defaultAisles' => $this->resolveAisles(null),
+            'templates' => $this->templates(),
+            'defaults' => ['shop' => $settings->default_shop, 'sort' => $settings->sort, 'cleanAfterDays' => $settings->auto_clean ? $settings->clean_after_days : 0],
+            'hideBought' => $settings->hidesBought(),
+            'keepAwake' => $settings->keep_awake,
+            'members' => Family::findOrFail(CurrentFamily::id())->members->map(fn ($m) => ['id' => $m->id, 'name' => $m->name])->values(),
+        ];
+    }
+
+    /** Every shop's own aisles in walking order, in one query. A shop missing here uses the default Grocery set. */
+    private function aislesByShop(): array
+    {
+        return ShoppingAisle::orderBy('position')->orderBy('id')->get()->groupBy('store')
+            ->map(fn (Collection $rows) => $rows->map(fn (ShoppingAisle $a) => [
+                'slug' => $a->slug, 'name' => StoreTemplates::displayName($a->slug, $a->name), 'icon' => $a->icon,
+            ])->values())->all();
+    }
+
+    /** The starting aisle sets, with their aisles' names for the preview line. */
+    private function templates(): array
+    {
+        return array_map(fn ($o) => $o + ['names' => array_map(
+            fn ($a) => StoreTemplates::displayName($a[0], $a[1]), StoreTemplates::TEMPLATES[$o['key']],
+        )], StoreTemplates::options());
+    }
+
+    // Inside a shop (design S2c): everything to buy here, from every list and from none, in this shop's aisle order.
     public function shopShow(Request $request, ShoppingShop $shop): Response
     {
         $this->ownShop($shop);
-        $user = $request->user();
-        [$lists, $listById] = $this->accessibleLists($user->id);
-        $aisles = $this->resolveAisles($shop->name); // slug/name/icon, in walk order
-
-        $items = ShoppingItem::whereIn('shopping_list_id', $lists->pluck('id'))
-            ->orderBy('position')->orderBy('id')->get()
-            ->filter(fn (ShoppingItem $i) => in_array($shop->name, $this->itemShops($i, $listById), true))
-            ->map(fn (ShoppingItem $i) => $this->presentItem($i, $listById))->values();
-
-        // Lists the user can add to (edit access), for the "which list" pick when adding here; default
-        // to their own most-recent list.
-        $editable = $lists->filter(fn (ShoppingList $l) => $this->access->canEdit($user, $l))->sortByDesc('id')->values();
-        $defaultList = $editable->firstWhere('created_by', $user->id) ?? $editable->first();
 
         return Inertia::render('shopping/shop', [
-            'shop' => ['id' => $shop->id, 'name' => $shop->name, 'icon' => $shop->icon, 'color' => $shop->color, 'logo' => $shop->logoUrl()],
-            'aisles' => $aisles,
-            'items' => $items,
-            // For the item editor here: all shops (Shops picker) + the lists a new item can go to.
-            'shops' => ShoppingShop::orderBy('name')->pluck('name')->values(),
-            'lists' => $editable->map(fn (ShoppingList $l) => ['id' => $l->id, 'name' => $l->name])->values(),
-            'defaultListId' => $defaultList?->id,
+            'shop' => $this->presentShop($shop),
+            'items' => $this->visibleItems($request->user()->id)
+                ->filter(fn (ShoppingItem $i) => in_array($shop->name, $this->itemShops($i), true))
+                ->map(fn (ShoppingItem $i) => $this->presentItem($i))->values(),
+            'catalog' => $this->catalog($request->user()),
         ]);
     }
 
-    // The "No shop" bucket: every unassigned item (no own store, no list store, no "also at" shop),
-    // gathered from every list you can reach. Reuses the shop detail page in `virtual` mode so you can
-    // find these items and give them a store. Registered before the /shops/{shop} route so "none"
-    // isn't parsed as a shop id.
-    public function shopNone(Request $request): Response
-    {
-        $user = $request->user();
-        [$lists, $listById] = $this->accessibleLists($user->id);
-
-        $items = ShoppingItem::whereIn('shopping_list_id', $lists->pluck('id'))
-            ->orderBy('position')->orderBy('id')->get()
-            ->filter(fn (ShoppingItem $i) => $this->itemShops($i, $listById) === [])
-            ->map(fn (ShoppingItem $i) => $this->presentItem($i, $listById))->values();
-
-        $editable = $lists->filter(fn (ShoppingList $l) => $this->access->canEdit($user, $l))->sortByDesc('id')->values();
-        $defaultList = $editable->firstWhere('created_by', $user->id) ?? $editable->first();
-
-        return Inertia::render('shopping/shop', [
-            // id 0 + virtual flag: the frontend hides the shop-only bits (rename, aisles, add-at-shop)
-            // and localises the title. Name is set client-side (backend does no shopping i18n).
-            'shop' => ['id' => 0, 'name' => '', 'icon' => '', 'color' => ''],
-            'virtual' => true,
-            'aisles' => [],
-            'items' => $items,
-            'shops' => ShoppingShop::orderBy('name')->pluck('name')->values(),
-            'lists' => $editable->map(fn (ShoppingList $l) => ['id' => $l->id, 'name' => $l->name])->values(),
-            'defaultListId' => $defaultList?->id,
-        ]);
-    }
-
-    /** Shape a shopping item for the shop / no-shop detail pages. */
-    private function presentItem(ShoppingItem $i, Collection $listById): array
+    /** One item, as every Shopping page takes it. */
+    private function presentItem(ShoppingItem $i): array
     {
         return [
             'id' => $i->id,
@@ -188,25 +208,50 @@ class ShoppingController extends Controller
             'department' => $i->department,
             'bought' => $i->bought,
             'note' => $i->note,
+            'assignedTo' => $i->assigned_to,
             'dueDate' => optional($i->due_date)->toDateString(),
-            'store' => $i->store,
-            'altStores' => $i->alt_stores ?? [],
+            'store' => $i->store,                 // primary shop (null => the list's, else any shop)
+            'altStores' => $i->alt_stores ?? [],  // also-available-at shops
             'listId' => $i->shopping_list_id,
-            'listName' => $listById[$i->shopping_list_id]->name ?? '',
+            'listName' => $i->list?->name,
+            'listStore' => $i->list?->store,
         ];
     }
 
-    // Create a shop by name (from the Shops tab's "+"). Idempotent on name within the family.
-    public function storeShop(Request $request): RedirectResponse
+    // Create a shop: from the item sheet's New shop (S-shops, answers JSON so the sheet can go on with it) or from Your
+    // shops. Its aisles start from the set its name suggests, never asked (ShoppingShop::created); the sheet's Aisles
+    // row can send another. A name the family already has (or merged away) returns that shop untouched.
+    public function storeShop(Request $request): RedirectResponse|JsonResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:120']]);
-        $shop = ShoppingShop::firstOrCreate(['name' => trim($data['name'])]);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'icon' => ['nullable', 'string', 'max:40'],
+            'template' => ['nullable', 'in:'.implode(',', array_keys(StoreTemplates::TEMPLATES))],
+            'is_default' => ['nullable', 'boolean'],
+        ]);
+        $shop = ShoppingShop::ensure($data['name']);
+        abort_unless($shop, 422); // only spaces
+        if ($shop->wasRecentlyCreated) {
+            // New shops go to the end of Your shops.
+            $shop->update(['icon' => $data['icon'] ?? 'store', 'position' => (int) ShoppingShop::max('position') + 1]);
+            if (isset($data['template']) && $data['template'] !== $shop->template) {
+                $shop->useTemplate($data['template']);
+            }
+        }
+        if ($request->boolean('is_default')) {
+            ShoppingSetting::current()->update(['default_shop' => $shop->name]);
+        }
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
-        // From Your shops: a new shop asks for its starting aisles straight away (design S1g).
-        return $request->boolean('pick_aisles') && $shop->wasRecentlyCreated
-            ? redirect()->route('shopping.shops.aisles', [$shop, 'pick' => 1])
-            : back();
+        return $request->wantsJson() ? response()->json(['shop' => $this->presentShop($shop)]) : back();
+    }
+
+    /** The aisle set a shop name suggests, for the New shop sheet's Aisles row ("Grocery"). */
+    public function guessTemplate(Request $request): JsonResponse
+    {
+        $name = (string) ($request->validate(['name' => ['required', 'string', 'max:120']])['name']);
+
+        return response()->json(['template' => StoreTemplates::guess($name, ShopBrands::match($name))]);
     }
 
     public function updateShop(Request $request, ShoppingShop $shop): RedirectResponse
@@ -215,92 +260,129 @@ class ShoppingController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'],
             'icon' => ['sometimes', 'string', 'max:40'],
-            'color' => ['sometimes', 'string', 'max:20'],
         ]);
-
-        // Rename cascades the store name everywhere it's referenced so items/lists/aisles stay linked;
-        // if a shop with the new name already exists this doubles as a merge (cascade, then delete dup).
-        if (array_key_exists('name', $data) && trim($data['name']) !== '' && trim($data['name']) !== $shop->name) {
-            $old = $shop->name;
-            $new = trim($data['name']);
-            ShoppingList::where('store', $old)->update(['store' => $new]);
-            ShoppingItem::where('store', $old)->update(['store' => $new]);
-            ShoppingAisle::where('store', $old)->update(['store' => $new]);
-            foreach (ShoppingItem::whereNotNull('alt_stores')->get() as $it) {
-                $alts = $it->alt_stores ?? [];
-                if (in_array($old, $alts, true)) {
-                    $it->alt_stores = array_values(array_unique(array_map(fn ($a) => $a === $old ? $new : $a, $alts)));
-                    $it->save();
-                }
+        $name = trim($data['name'] ?? '');
+        if ($name !== '' && $name !== $shop->name) {
+            // Another shop has that name already: renaming to it is a merge.
+            $existing = ShoppingShop::named($name);
+            if ($existing && $existing->id !== $shop->id) {
+                return $this->merge($shop, $existing);
             }
-            $existing = ShoppingShop::where('name', $new)->where('id', '!=', $shop->id)->first();
-            if ($existing) {
-                ShoppingAisle::where('store', $new)->update(['shop_id' => $existing->id]);
-                $shop->delete();
-                $shop = $existing;
-            } else {
-                $shop->name = $new;
-            }
+            DB::transaction(function () use ($shop, $name) {
+                $shop->repoint($name);
+                ShoppingAisle::where('store', $shop->name)->update(['store' => $name]);
+                $shop->update(['name' => $name]);
+            });
         }
-        foreach (['icon', 'color'] as $f) {
-            if (array_key_exists($f, $data)) {
-                $shop->{$f} = $data[$f];
-            }
+        if (isset($data['icon'])) {
+            $shop->update(['icon' => $data['icon']]);
         }
-        $shop->save();
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
         return back();
     }
 
-    // Add an item straight from a shop page. It still has to live in a list, so it goes to the chosen
-    // list (must be editable) or the user's default list, with this shop preset as its store.
-    public function storeShopItem(Request $request, ShoppingShop $shop): RedirectResponse
+    // Merge a duplicate into the shop to keep (S3c). Lands on Your shops, where the toast offers Undo.
+    public function mergeShop(Request $request, ShoppingShop $shop): RedirectResponse
     {
         $this->ownShop($shop);
-        $user = $request->user();
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'quantity' => ['nullable', 'string', 'max:60'],
-            'department' => ['nullable', 'string', 'max:60'],
-            'note' => ['nullable', 'string', 'max:255'],
-            'due_date' => ['nullable', 'date'],
-            'list_id' => ['nullable', 'integer'],
-            'alt_stores' => ['nullable', 'array'],
-            'alt_stores.*' => ['string', 'max:120'],
-            'client_key' => ['nullable', 'string', 'max:64'], // see isReplay()
-        ]);
+        $into = ShoppingShop::find($request->validate(['into' => ['required', 'integer']])['into']);
+        abort_unless($into && $into->id !== $shop->id, 404);
 
-        $list = null;
-        if (! empty($data['list_id'])) {
-            $candidate = ShoppingList::find($data['list_id']);
-            if ($candidate && $this->access->canEdit($user, $candidate)) {
-                $list = $candidate;
-            }
-        }
-        $list ??= $this->defaultList($user);
-        $this->warnIfDuplicate($request, $list, $data['name']);
-        if ($this->isReplay($request)) {
-            return back();
-        }
+        return $this->merge($shop, $into);
+    }
 
-        $list->items()->create([
-            'name' => $data['name'],
-            'quantity' => $data['quantity'] ?? null,
-            'department' => $data['department'] ?? 'other',
-            'note' => $data['note'] ?? null,
-            'due_date' => $data['due_date'] ?? null,
-            'store' => $shop->name, // the shop you added from is the primary store
-            'alt_stores' => $data['alt_stores'] ?? null,
-            'created_by' => $user->id,
-        ]);
-        ShoppingShop::ensure($shop->name);
-        foreach ($data['alt_stores'] ?? [] as $alt) {
-            ShoppingShop::ensure($alt);
-        }
+    private function merge(ShoppingShop $shop, ShoppingShop $into): RedirectResponse
+    {
+        // What the merge changed, kept 10 minutes so Undo can put it back: the toast is up for seconds, the rest is
+        // slack for a slow connection. Keyed by family, so a token is no use to another one.
+        $token = Str::random(32);
+        Cache::put($this->mergeKey($token), $shop->mergeInto($into), now()->addMinutes(10));
+        Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
+
+        return to_route('shopping.settings.shops')->with('shopping.merged', ['name' => $into->name, 'token' => $token]);
+    }
+
+    public function unmergeShop(Request $request): RedirectResponse
+    {
+        $snapshot = Cache::pull($this->mergeKey($request->validate(['token' => ['required', 'string', 'max:64']])['token']));
+        abort_unless(is_array($snapshot) && ShoppingShop::unmerge($snapshot), 410);
+        Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
+
+        return to_route('shopping.settings.shops');
+    }
+
+    private function mergeKey(string $token): string
+    {
+        return 'shopping-merge:'.CurrentFamily::id().':'.$token;
+    }
+
+    // "Delete shop: its items go back to Any shop" (S3c).
+    public function destroyShop(ShoppingShop $shop): RedirectResponse
+    {
+        $this->ownShop($shop);
+        $shop->remove();
+        Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
+
+        return to_route('shopping.settings.shops');
+    }
+
+    // A shop's own logo (S3c "Logo · Change / Add"), over the one its name matched.
+    public function storeShopLogo(Request $request, ShoppingShop $shop): RedirectResponse
+    {
+        $this->ownShop($shop);
+        // mimes, not `image`: that also allows SVG, which can carry script.
+        $request->validate(['logo' => ['required', 'file', 'mimes:png,jpg,jpeg,webp', 'max:4096']]);
+        $old = $shop->logo_path;
+        $shop->update(['logo_path' => StoredImage::store($request->file('logo'), null, 'shop-logos/'.CurrentFamily::id())]);
+        StoredImage::delete($old);
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
         return back();
+    }
+
+    public function destroyShopLogo(ShoppingShop $shop): RedirectResponse
+    {
+        $this->ownShop($shop);
+        StoredImage::delete($shop->logo_path);
+        $shop->update(['logo_path' => null]);
+        Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
+
+        return back();
+    }
+
+    public function shopLogo(ShoppingShop $shop): StreamedResponse
+    {
+        $this->ownShop($shop);
+        abort_unless($shop->logo_path, 404);
+
+        return StoredImage::response($shop->logo_path, null);
+    }
+
+    // Add an item from a shop page: this shop as its store, on the chosen list or on none. The app posts to
+    // shopping.items.add now; this URL stays for adds an older open tab queued offline (lib/shopping-outbox).
+    public function storeShopItem(Request $request, ShoppingShop $shop): RedirectResponse
+    {
+        $this->ownShop($shop);
+        $request->merge(['store' => $shop->name]);
+
+        return $this->storeItem($request);
+    }
+
+    /**
+     * The list an add goes to: the one in the URL, else `list_id`, else none ("the item goes straight into Shopping").
+     * A list this person can't add to is a 403, never a silent fallback.
+     */
+    private function targetList(Request $request, ?ShoppingList $list): ?ShoppingList
+    {
+        $id = $request->validate(['list_id' => ['nullable', 'integer']])['list_id'] ?? null;
+        if (! $list && $id === null) {
+            return null;
+        }
+        $list ??= ShoppingList::find($id);
+        abort_unless($list && $this->access->canEdit($request->user(), $list), 403);
+
+        return $list;
     }
 
     // Soft duplicate warning: an active (unbought) item with the same normalized name is already on the
@@ -319,7 +401,7 @@ class ShoppingController extends Controller
         return is_string($key) && $key !== '' && ! Cache::add("shopping-add:{$request->user()->id}:{$key}", true, now()->addDay());
     }
 
-    private function warnIfDuplicate(Request $request, ShoppingList $list, string $name): void
+    private function warnIfDuplicate(Request $request, ?ShoppingList $list, string $name): void
     {
         // "Warn about duplicates" off in Shopping settings: just add it.
         if ($request->boolean('add_anyway') || ! ShoppingSetting::current()->warn_duplicates) {
@@ -327,40 +409,32 @@ class ShoppingController extends Controller
         }
         if ($dup = ShoppingItem::activeDuplicate($list, $name)) {
             throw ValidationException::withMessages([
-                'add_anyway' => strtr(Translations::get('shopping.already_on_list'), [':name' => $dup->name]),
+                'add_anyway' => strtr(Translations::get($list ? 'shopping.already_on_list' : 'shopping.already_in_items'), [':name' => $dup->name]),
             ]);
         }
     }
 
-    // The user's default grocery list. Lives on the model now (ShoppingList::defaultFor) so the Inventory
-    // replenishment loop can reuse the exact same "where do loose items land" rule instead of duplicating it.
-    private function defaultList(User $user): ShoppingList
-    {
-        return ShoppingList::defaultFor($user);
-    }
-
-    // Shop-scoped aisle editing (the shop's "settings"). Same store-name-keyed logic as the list
-    // editor, but addressed by shop and stamping shop_id on the rows.
-    // A shop's aisles (design S1f): where it started from (S1g sheet to switch), its aisles in walking order with
-    // how many items each holds, add / rename / reorder. Opens with the template sheet up for a new shop (?pick=1).
+    // A shop (design S3c): its name, logo and aisles in walking order with what's left to buy in each; replace the
+    // aisles from a template, merge into another shop, delete. From Your shops, or the pencil inside a shop.
     public function shopAisles(Request $request, ShoppingShop $shop): Response
     {
         $this->ownShop($shop);
         $this->materializeAisles($shop->name);
         ShoppingAisle::where('store', $shop->name)->whereNull('shop_id')->update(['shop_id' => $shop->id]);
-        // Items at this shop (its own store, or the list's when the item has none), per aisle.
-        $listIds = ShoppingList::where('store', $shop->name)->pluck('id');
-        $counts = ShoppingItem::where(fn ($q) => $q->where('store', $shop->name)
-            ->orWhere(fn ($q) => $q->whereNull('store')->whereIn('shopping_list_id', $listIds)))
-            ->selectRaw('department, count(*) as n')->groupBy('department')->pluck('n', 'department');
-        $names = fn (string $key) => array_map(fn ($a) => StoreTemplates::displayName($a[0], $a[1]), StoreTemplates::TEMPLATES[$key]);
+        $aisles = $this->aisleListJson($shop->name);
+        $slugs = array_column($aisles, 'slug');
+        // An item whose aisle this shop doesn't have shows under Other here, so it counts there too.
+        $counts = $this->visibleItems($request->user()->id)
+            ->filter(fn (ShoppingItem $i) => ! $i->bought && in_array($shop->name, $this->itemShops($i), true))
+            ->countBy(fn (ShoppingItem $i) => in_array($i->department, $slugs, true) ? $i->department : 'other');
 
         return Inertia::render('shopping/shop-aisles', [
-            'shop' => ['id' => $shop->id, 'name' => $shop->name, 'logo' => $shop->logoUrl(), 'template' => $shop->template ?? 'grocery'],
-            'aisles' => array_map(fn ($a) => $a + ['items' => (int) ($counts[$a['slug']] ?? 0)], $this->aisleListJson($shop->name)),
-            'templates' => array_map(fn ($o) => $o + ['names' => $names($o['key'])], StoreTemplates::options()),
+            'shop' => $this->presentShop($shop) + ['template' => $shop->template ?? 'grocery', 'ownLogo' => $shop->logo_path !== null],
+            'aisles' => array_map(fn ($a) => $a + ['toBuy' => (int) ($counts[$a['slug']] ?? 0)], $aisles),
+            'templates' => $this->templates(),
             'suggested' => StoreTemplates::guess($shop->name, $shop->brand),
-            'pick' => $request->boolean('pick'),
+            // For Merge into…: every other shop.
+            'others' => $this->shops()->where('id', '!=', $shop->id)->map(fn (ShoppingShop $s) => $this->presentShop($s))->values(),
         ]);
     }
 
@@ -407,102 +481,65 @@ class ShoppingController extends Controller
     {
         $this->ownShop($shop);
         $data = $request->validate(['template' => ['required', 'in:'.implode(',', array_keys(StoreTemplates::TEMPLATES))]]);
-        ShoppingAisle::where('store', $shop->name)->delete();
-        $shop->update(['template' => $data['template']]);
-        foreach (StoreTemplates::TEMPLATES[$data['template']] as $i => [$slug, $name, $icon]) {
-            ShoppingAisle::create(['shop_id' => $shop->id, 'store' => $shop->name, 'slug' => $slug, 'name' => $name, 'icon' => $icon, 'position' => $i]);
-        }
+        // Items keep their aisle: one the new set has too stays put, the rest show under Other (S3c).
+        $shop->useTemplate($data['template']);
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
         return response()->json(['aisles' => $this->aisleListJson($shop->name)]);
     }
 
-    // The shopping index is one page with a Lists / Shops tab switched client-side; both routes render
-    // it with the same payload, differing only in which tab opens first.
+    // Shopping is one page: Items | Lists | Shops, switched client-side, each tab there only once it has something in it
+    // (design S0 -> S1). The three routes differ only in which tab opens first; the bare one opens the last used.
     public function index(Request $request): Response
     {
-        return Inertia::render('shopping/lists', $this->indexPayload($request->user()->id) + ['initialView' => 'lists']);
+        return $this->indexPage($request, null);
     }
 
-    private function indexPayload(int $userId): array
+    public function listsIndex(Request $request): Response
     {
-        $lists = ShoppingList::query()
-            ->withCount([
-                'items',
-                'items as bought_count' => fn ($q) => $q->where('bought', true),
-            ])
-            ->with(['shareSetting', 'shares', 'items:id,shopping_list_id,assigned_to'])
-            ->orderBy('position')
-            ->latest()
-            ->get()
-            // BelongsToFamily already limits to the current family; `family`-visibility lists are
-            // visible to every member, `invited`/`private` need an explicit share row.
-            ->filter(fn (ShoppingList $l) => $l->visibility() === 'family' || $l->shares->contains('user_id', $userId))
-            ->values();
+        return $this->indexPage($request, 'lists');
+    }
 
-        // Assignee avatars shown on each list card: distinct members items are assigned to.
-        $memberNames = Family::findOrFail(CurrentFamily::id())->members->pluck('name', 'id');
+    public function shopsIndex(Request $request): Response
+    {
+        return $this->indexPage($request, 'shops');
+    }
 
-        // Shops + per-shop unbought counts across accessible lists (drives the Shops tab).
-        [$accessible, $listById] = $this->accessibleLists($userId);
-        $counts = [];
-        $needs = []; // shop => names of the (active) lists waiting on it, for the Shops tab's second line (S1b)
-        $lastTrip = []; // shop => the last day something was ticked there ("Last trip 12 Oct")
-        $noShopCount = 0; // unbought items that belong to no shop at all -> the "No shop" bucket
-        $items = ShoppingItem::whereIn('shopping_list_id', $accessible->pluck('id'))
-            ->where(fn ($q) => $q->where('bought', false)->orWhereNotNull('bought_at'))
-            ->get(['id', 'shopping_list_id', 'store', 'alt_stores', 'bought', 'bought_at']);
-        foreach ($items as $i) {
-            $shops = $this->itemShops($i, $listById);
-            if ($i->bought) {
-                foreach ($shops as $name) {
-                    $lastTrip[$name] = max($lastTrip[$name] ?? $i->bought_at, $i->bought_at);
-                }
+    private function indexPage(Request $request, ?string $view): Response
+    {
+        $userId = $request->user()->id;
+        $items = $this->visibleItems($userId);
+        $perList = $items->countBy('shopping_list_id');
+        $bought = $items->where('bought', true)->countBy('shopping_list_id');
+        $perShop = $this->shopCounts($items);
 
-                continue;
-            }
-            if ($shops === []) {
-                $noShopCount++;
-
-                continue;
-            }
-            foreach ($shops as $name) {
-                $counts[$name] = ($counts[$name] ?? 0) + 1;
-                $needs[$name][$i->shopping_list_id] = $listById[$i->shopping_list_id]->name;
-            }
-        }
-
-        return [
-            'lists' => $lists->map(fn (ShoppingList $l) => [
+        return Inertia::render('shopping/lists', [
+            'initialView' => $view,
+            'items' => $items->map(fn (ShoppingItem $i) => $this->presentItem($i))->values(),
+            'lists' => $this->accessibleLists($userId)->map(fn (ShoppingList $l) => [
                 'id' => $l->id,
                 'name' => $l->name,
-                'store' => $l->store,
-                'color' => $l->color,
                 'icon' => $l->icon,
-                'itemCount' => $l->items_count,
-                'boughtCount' => $l->bought_count,
-                'archived' => $l->archived_at !== null,
+                'itemCount' => $perList[$l->id] ?? 0,
+                'boughtCount' => $bought[$l->id] ?? 0,
                 'visibility' => $l->visibility(),
-                'members' => $l->items->pluck('assigned_to')->filter()->unique()->values()
-                    ->map(fn ($id) => ['id' => $id, 'name' => $memberNames[$id] ?? '?'])->all(),
             ])->values(),
-            // Distinct stores already in use, offered as chips on the New List screen.
-            'stores' => ShoppingList::whereNotNull('store')->distinct()->orderBy('store')->pluck('store')->values(),
-            // In the family's order (drag in Your shops, S1e), then A-Z.
-            'shops' => ShoppingShop::orderBy('position')->orderBy('name')->get()->map(fn (ShoppingShop $s) => [
-                'id' => $s->id,
-                'name' => $s->name,
-                'icon' => $s->icon,
-                'color' => $s->color,
-                'logo' => $s->logoUrl(),
-                'lists' => array_values($needs[$s->name] ?? []),
-                'lastTrip' => isset($lastTrip[$s->name]) ? $lastTrip[$s->name]->toDateString() : null,
-                'toBuy' => $counts[$s->name] ?? 0,
-            ])->values(),
-            'noShopCount' => $noShopCount,
-            // New lists start with the family's default shop (Shopping settings).
-            'defaultShop' => ShoppingSetting::current()->default_shop,
-        ];
+            'archivedCount' => ShoppingList::visibleTo($userId)->whereNotNull('archived_at')->count(),
+            'shops' => $this->shops()->map(fn (ShoppingShop $s) => $this->presentShop($s) + ($perShop[$s->name] ?? ['total' => 0, 'toBuy' => 0]))->values(),
+            'catalog' => $this->catalog($request->user()),
+        ]);
+    }
+
+    // Archived lists (design S3a), from the link under Lists or Shopping settings, latest first.
+    public function archivedLists(Request $request): Response
+    {
+        return Inertia::render('shopping/archived', [
+            'lists' => ShoppingList::visibleTo($request->user()->id)->whereNotNull('archived_at')->withCount('items')
+                ->latest('archived_at')->get()->map(fn (ShoppingList $l) => [
+                    'id' => $l->id, 'name' => $l->name, 'icon' => $l->icon,
+                    'itemCount' => $l->items_count, 'archivedAt' => $l->archived_at->toDateString(),
+                ])->values(),
+        ]);
     }
 
     // Build the ShareState the core ShareSheet expects (visibility, per-member roles, public link).
@@ -542,7 +579,6 @@ class ShoppingController extends Controller
             'color' => $list->color,
             'icon' => $list->icon,
             'sort' => $list->sort,
-            'bought' => $list->bought,
             'clean_after_days' => $list->clean_after_days,
             'created_by' => $request->user()->id,
         ]);
@@ -565,7 +601,8 @@ class ShoppingController extends Controller
         return to_route('shopping.show', $copy);
     }
 
-    public function storeList(Request $request): RedirectResponse
+    // A new list. From the item sheet's New list (design VX7qm) it answers JSON, so the sheet goes on with it picked.
+    public function storeList(Request $request): RedirectResponse|JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -573,15 +610,20 @@ class ShoppingController extends Controller
             'color' => ['nullable', 'string', 'max:20'],
             'icon' => ['nullable', 'string', 'max:20'],
             'visibility' => ['nullable', 'in:family,invited,private'],
+            'sort' => ['nullable', 'in:aisle,az,added'],
+            'clean_after_days' => ['nullable', 'integer', 'in:0,1,3,7,14,30'],
         ]);
 
         // Creator owns the share; store promoted to a shop; `family` visibility unless narrowed. See createFor().
         $list = ShoppingList::createFor($request->user(), $data, $data['visibility'] ?? null);
+        $list->update(array_intersect_key($data, array_flip(['sort', 'clean_after_days'])));
 
         Notify::toAccessOf($list, 'shopping', $request->user()->id, 'New shopping list', "{$request->user()->name} started: {$list->name}", route('shopping.show', $list, false));
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
-        return to_route('shopping.show', $list);
+        return $request->wantsJson()
+            ? response()->json(['list' => ['id' => $list->id, 'name' => $list->name, 'icon' => $list->icon, 'store' => $list->store, 'people' => null]])
+            : to_route('shopping.show', $list);
     }
 
     public function show(Request $request, ShoppingList $list): Response
@@ -597,77 +639,33 @@ class ShoppingController extends Controller
         EntityVisit::record('shopping_list', $list->id);
 
         $family = Family::findOrFail(CurrentFamily::id());
-        // Only members who can reach the list are assignable ("For"): everyone for `family`
-        // visibility, otherwise just those with a share. No point assigning an item to someone who
-        // can't see the list.
+        // Only members who can reach the list are assignable ("For"): everyone for `family` visibility, otherwise just
+        // those with a share. No point assigning an item to someone who can't see the list.
         $shared = $list->shares->pluck('user_id');
         $members = $family->members
             ->filter(fn ($m) => $list->visibility() === 'family' || $shared->contains($m->id))
             ->map(fn ($m) => ['id' => $m->id, 'name' => $m->name])->values();
-
-        $items = $list->items()->orderBy('position')->orderBy('id')->get();
-        $familyStores = ShoppingList::whereNotNull('store')->distinct()->orderBy('store')->pluck('store')->values();
-
-        // Every shop this list touches (default + item primaries + item alternatives) plus the family's
-        // known shops, so grouping and the item store picker have each shop's aisles on hand. Keyed by
-        // shop name; a brand-new store the client types falls back to `defaultAisles`.
-        $storeNames = collect([$list->store])
-            ->merge($items->pluck('store'))
-            ->merge($items->pluck('alt_stores')->flatten())
-            ->merge($familyStores)
-            ->filter()->unique()->values();
-        $shops = ShoppingShop::orderBy('position')->orderBy('name')->get();
-        $aislesByStore = [];
-        foreach ($storeNames as $s) {
-            $aislesByStore[$s] = $this->resolveAisles($s);
-        }
 
         return Inertia::render('shopping/list', [
             'list' => [
                 'id' => $list->id,
                 'name' => $list->name,
                 'store' => $list->store, // the list's default store, pre-selected for new items
-                'color' => $list->color,
                 'icon' => $list->icon,
                 'archived' => $list->archived_at !== null,
                 'visibility' => $list->visibility(),
-                // The list's own List settings (S2b); null = follow `defaults` below.
+                // The list's own choices in Edit list (S2b); null = follow the family's (catalog.defaults).
                 'sort' => $list->sort,
-                'bought' => $list->bought,
                 'cleanAfterDays' => $list->clean_after_days,
             ],
-            // The family's Shopping settings a list follows until it picks its own; 0 days = auto-clean off.
-            'defaults' => (function () {
-                $s = ShoppingSetting::current();
-
-                return ['sort' => $s->sort, 'bought' => $s->bought, 'cleanAfterDays' => $s->auto_clean ? $s->clean_after_days : 0];
-            })(),
+            'canDelete' => $list->created_by === $request->user()->id, // same rule as destroyList
             // Reuse the core sharing UI (ShareSheet); shopping lists are registered as `shopping_list`.
             'share' => $this->shareState($list, $family),
-            // Distinct stores the family already uses (aisle keys, grouping).
-            'stores' => $familyStores,
-            // Every shop the family has, in the family's order (Your shops), for the item editor's Shops picker
-            // (superset of `stores`) and List settings' Default shop.
-            'shops' => $shops->pluck('name')->values(),
-            // name => logo URL (or null), for the shop rows in List settings.
-            'shopLogos' => $shops->mapWithKeys(fn (ShoppingShop $s) => [$s->name => $s->logoUrl()]),
-            'items' => $items->map(fn (ShoppingItem $i) => [
-                'id' => $i->id,
-                'name' => $i->name,
-                'quantity' => $i->quantity,
-                'department' => $i->department,
-                'bought' => $i->bought,
-                'note' => $i->note,
-                'assignedTo' => $i->assigned_to,
-                'dueDate' => optional($i->due_date)->toDateString(),
-                'store' => $i->store,                 // primary shop (null => inherits the list store)
-                'altStores' => $i->alt_stores ?? [],  // also-available-at shops
-            ])->values(),
+            'items' => $list->items()->orderBy('position')->orderBy('id')->get()
+                ->each->setRelation('list', $list)
+                ->map(fn (ShoppingItem $i) => $this->presentItem($i))->values(),
             'members' => $members,
-            // Each shop's aisles (custom rows or the default Grocery fallback) drive the grouping and the
-            // item's department chips. Grouping is store -> aisle now that items can span shops.
-            'aislesByStore' => $aislesByStore,
-            'defaultAisles' => $this->resolveAisles(null),
+            'catalog' => $this->catalog($request->user()),
         ]);
     }
 
@@ -682,9 +680,8 @@ class ShoppingController extends Controller
             'icon' => ['sometimes', 'string', 'max:20'],
             'archived' => ['sometimes', 'boolean'],
             'visibility' => ['sometimes', 'in:family,invited,private'],
-            // List settings (S2b/S2c): null puts the list back on the family default.
+            // Edit list (S2b): null puts the list back on the family default.
             'sort' => ['sometimes', 'nullable', 'in:aisle,az,added'],
-            'bought' => ['sometimes', 'nullable', 'in:sink,hide'],
             'clean_after_days' => ['sometimes', 'nullable', 'integer', 'in:0,1,3,7,14,30'],
         ]);
 
@@ -694,13 +691,7 @@ class ShoppingController extends Controller
         if (array_key_exists('archived', $data)) {
             $list->archived_at = $data['archived'] ? now() : null;
         }
-        $list->fill(array_intersect_key($data, array_flip(['name', 'store', 'color', 'icon', 'sort', 'bought', 'clean_after_days'])))->save();
-
-        // Promote the list's store to a real shop so it gets a card in the Shops tab and the items that
-        // inherit it (own store null) are reachable there, not stranded in the "No shop" bucket.
-        if (array_key_exists('store', $data)) {
-            ShoppingShop::ensure($data['store']);
-        }
+        $list->fill(array_intersect_key($data, array_flip(['name', 'store', 'color', 'icon', 'sort', 'clean_after_days'])))->save();
 
         if (array_key_exists('visibility', $data)) {
             $list->setVisibility($data['visibility']);
@@ -736,9 +727,10 @@ class ShoppingController extends Controller
         return to_route('shopping.index');
     }
 
-    public function storeItem(Request $request, ShoppingList $list): RedirectResponse
+    // Add one item: to a list, or straight into Shopping (no list). Every page's item sheet posts here.
+    public function storeItem(Request $request, ?ShoppingList $list = null): RedirectResponse
     {
-        abort_unless($this->access->canEdit($request->user(), $list), 403);
+        $list = $this->targetList($request, $list);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -759,7 +751,9 @@ class ShoppingController extends Controller
             return back();
         }
 
-        $list->items()->create([
+        // A shop typed for the first time becomes a real shop in ShoppingItem's saving hook.
+        $item = ShoppingItem::create([
+            'shopping_list_id' => $list?->id,
             'name' => $data['name'],
             'quantity' => $data['quantity'] ?? null,
             'department' => $data['department'] ?? 'other',
@@ -771,13 +765,7 @@ class ShoppingController extends Controller
             'created_by' => $request->user()->id,
         ]);
 
-        // Promote any newly-typed store name to a shop so it shows in the Shops list.
-        ShoppingShop::ensure($data['store'] ?? null);
-        foreach ($data['alt_stores'] ?? [] as $alt) {
-            ShoppingShop::ensure($alt);
-        }
-
-        Notify::toAccessOf($list, 'shopping', $request->user()->id, $list->name, "{$request->user()->name} added: {$data['name']}", route('shopping.show', $list, false));
+        $item->notifyPeople($request->user(), "{$request->user()->name} added: {$item->name}");
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
         return back();
@@ -786,15 +774,16 @@ class ShoppingController extends Controller
     // Voice/AI: turn a spoken brain-dump into aisle-sorted items for the review screen. Returns plain
     // JSON (not an Inertia redirect) because the client shows the parsed items for editing, then bulk-
     // adds them. 404 when Gemini isn't configured, so the client falls back to a naive local split.
-    public function parseVoice(Request $request, ShoppingList $list): JsonResponse
+    // For a list, a shop (`store`), or plain items.
+    public function parseVoice(Request $request, ?ShoppingList $list = null): JsonResponse
     {
         abort_unless(GroceryParser::configured(), 404);
-        abort_unless($this->access->canEdit($request->user(), $list), 403);
-        $data = $request->validate(['transcript' => ['required', 'string', 'max:2000']]);
+        $list = $this->targetList($request, $list);
+        $data = $request->validate(['transcript' => ['required', 'string', 'max:2000'], 'store' => ['nullable', 'string', 'max:120']]);
 
         try {
             // Sort into THIS shop's aisles (e.g. plumbing/electrical for a bricolage run), not the default.
-            $items = (new GroceryParser($this->aisleSlugs($list->store)))->parse($data['transcript']);
+            $items = (new GroceryParser($this->aisleSlugs($data['store'] ?? $list?->store)))->parse($data['transcript']);
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -806,17 +795,17 @@ class ShoppingController extends Controller
     // items back for the review screen. Always answers: the naive line/comma split needs no AI; when
     // Gemini is configured the cleaned lines go through it for aisles + tidier quantities, falling back
     // to the naive result if the model call fails, so paste never depends on the AI being up.
-    public function parsePaste(Request $request, ShoppingList $list): JsonResponse
+    public function parsePaste(Request $request, ?ShoppingList $list = null): JsonResponse
     {
-        abort_unless($this->access->canEdit($request->user(), $list), 403);
-        $data = $request->validate(['text' => ['required', 'string', 'max:5000']]);
+        $list = $this->targetList($request, $list);
+        $data = $request->validate(['text' => ['required', 'string', 'max:5000'], 'store' => ['nullable', 'string', 'max:120']]);
 
         $items = GroceryParser::splitPasted($data['text']);
         if ($items !== [] && GroceryParser::configured()) {
             try {
                 // Feed the de-noised lines (qty folded back in) so the model sorts aisles, not bullets.
                 $lines = array_map(fn ($i) => trim(($i['quantity'] ? $i['quantity'].' ' : '').$i['name']), $items);
-                $items = (new GroceryParser($this->aisleSlugs($list->store)))->parse(implode("\n", $lines)) ?: $items;
+                $items = (new GroceryParser($this->aisleSlugs($data['store'] ?? $list?->store)))->parse(implode("\n", $lines)) ?: $items;
             } catch (\RuntimeException) {
                 // keep the naive split
             }
@@ -827,12 +816,13 @@ class ShoppingController extends Controller
         return response()->json(['items' => ShoppingItem::flagOnList($list, ShoppingItem::dedupeNames($items))]);
     }
 
-    // Bulk-insert reviewed voice/AI items into the list in one go.
-    public function storeItems(Request $request, ShoppingList $list): RedirectResponse
+    // Bulk-insert reviewed voice/photo/pasted items in one go: onto a list, for a shop (`store`), or both.
+    public function storeItems(Request $request, ?ShoppingList $list = null): RedirectResponse
     {
-        abort_unless($this->access->canEdit($request->user(), $list), 403);
+        $list = $this->targetList($request, $list);
 
         $data = $request->validate([
+            'store' => ['nullable', 'string', 'max:120'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.name' => ['required', 'string', 'max:255'],
             'items.*.quantity' => ['nullable', 'string', 'max:60'],
@@ -840,19 +830,19 @@ class ShoppingController extends Controller
             'items.*.note' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $list->addItems($request->user(), $data['items']);
+        ShoppingItem::addMany($request->user(), $list, $data['items'], $data['store'] ?? null);
 
         return back();
     }
 
     public function updateItem(Request $request, ShoppingItem $item): RedirectResponse
     {
-        abort_unless($this->access->canEdit($request->user(), $item->list), 403);
+        abort_unless($item->editableBy($request->user()), 403);
 
         $wasBought = $item->bought; // captured before the update so we can spot the not-bought -> bought edge
 
         // No body => a plain check/uncheck toggle (the common case, one tap in the list).
-        if (! $request->hasAny(['name', 'quantity', 'department', 'note', 'assigned_to', 'due_date', 'bought', 'store', 'alt_stores'])) {
+        if (! $request->hasAny(['name', 'quantity', 'department', 'note', 'assigned_to', 'due_date', 'bought', 'store', 'alt_stores', 'list_id'])) {
             $item->update(['bought' => ! $item->bought]);
         } else {
             $data = $request->validate([
@@ -867,12 +857,12 @@ class ShoppingController extends Controller
                 'alt_stores' => ['sometimes', 'nullable', 'array'],
                 'alt_stores.*' => ['string', 'max:120'],
             ]);
-            $item->update($data);
-            // Promote any newly-typed store name to a shop so it shows in the Shops list.
-            ShoppingShop::ensure($data['store'] ?? null);
-            foreach ($data['alt_stores'] ?? [] as $alt) {
-                ShoppingShop::ensure($alt);
+            if ($request->has('list_id')) {
+                // Moving it: onto a list this person can add to, or off every list (null).
+                $data['shopping_list_id'] = $this->targetList($request, null)?->id;
+                $item->unsetRelation('list');
             }
+            $item->update($data);
         }
 
         // "Shopping done" ping + the `shopping.item.bought` hook (Inventory's replenishment loop listens),
@@ -886,12 +876,10 @@ class ShoppingController extends Controller
 
     public function destroyItem(Request $request, ShoppingItem $item): RedirectResponse
     {
-        abort_unless($this->access->canEdit($request->user(), $item->list), 403);
-        $list = $item->list;
-        $name = $item->name;
+        abort_unless($item->editableBy($request->user()), 403);
         $item->delete();
 
-        Notify::toAccessOf($list, 'shopping', $request->user()->id, $list->name, "{$request->user()->name} removed: {$name}", route('shopping.show', $list, false));
+        $item->notifyPeople($request->user(), "{$request->user()->name} removed: {$item->name}");
         Realtime::broadcast(new ShoppingChanged((int) CurrentFamily::id()));
 
         return back();

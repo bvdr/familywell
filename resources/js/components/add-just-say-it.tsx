@@ -111,7 +111,8 @@ const postJson = (url: string, body: unknown, signal?: AbortSignal) =>
         signal,
     });
 
-function downscale(file: File): Promise<string> {
+/** A photo shrunk to a JPEG data URL the reader takes. Shopping's camera button uses it too. */
+export function downscale(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
         const img = new Image();
         img.onload = () => {
