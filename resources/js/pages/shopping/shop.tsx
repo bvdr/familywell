@@ -44,7 +44,7 @@ export default function ShopDetail({ shop, items, catalog }: { shop: Shop; items
                         <RoundButton icon={Pencil} label={t('shopping.edit_shop')} href={route('shopping.shops.aisles', shop.id)} />
                     </>
                 }
-                lead={<ShopLogo {...shop} className="size-8 rounded-[10px] text-sm" />}
+                lead={<ShopLogo {...shop} className="size-8 rounded-[9px] text-sm" />}
                 title={shop.name}
             >
                 <ItemGroups

@@ -229,7 +229,8 @@ export function ResponsiveModal({
                                 'border-border/60 bg-background relative z-10 shrink-0 border-t px-5 pt-2.5',
                                 // The safe-area inset clears the home indicator, but the keyboard already covers
                                 // that strip. Reserving it while the keyboard is open just leaves dead space under Save.
-                                keyboardOffset ? 'pb-3' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]',
+                                // --sheet-foot: the least space a caller wants under its button (Shopping's design has 32px).
+                                keyboardOffset ? 'pb-3' : 'pb-[max(var(--sheet-foot,0px),calc(0.75rem+env(safe-area-inset-bottom)))]',
                             )}
                         >
                             {footer}

@@ -14,7 +14,7 @@ import AppLayout from '@/layouts/app-layout';
 import { useAddAction } from '@/lib/add-action';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
-import { aislesOf, shopOf, type Catalog, type Item, type Member } from '@/lib/shopping';
+import { aislesOf, type Catalog, type Item, type Member } from '@/lib/shopping';
 import { PendingAdds } from '@/lib/shopping-outbox';
 
 type List = EditableList & { visibility: string };
@@ -90,8 +90,8 @@ export default function ListDetail({
                     aisles={aisles}
                     hideBought={catalog.hideBought}
                     members={members}
-                    // The note, and the item's shop when it isn't the list's own.
-                    sub={(i) => [i.note, shopOf(i) !== list.store && shopOf(i)].filter(Boolean).join(' · ')}
+                    // Only the note, as designed: the shop is in the item's sheet, and the shop's own page gathers its items.
+                    sub={(i) => i.note ?? ''}
                     onOpen={(item) => setTarget({ item })}
                 />
                 {api.items.length === 0 && <p className="text-muted-foreground py-10 text-center text-base">{t('shopping.no_items_yet')}</p>}

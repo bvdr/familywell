@@ -48,18 +48,18 @@ function NavCard({
 }) {
     const t = useT();
     return (
-        <Link href={href} prefetch className={cn(`${CARD} flex min-h-[74px] items-center gap-3.5 px-4 py-3.5`, faded && 'opacity-55')}>
+        <Link href={href} prefetch className={cn(`${CARD} flex items-center gap-3.5 p-4`, faded && 'opacity-55')}>
             {tile}
             <span className="min-w-0 flex-1">
-                <span className="text-primary flex items-center gap-1.5 text-[17px] leading-snug font-semibold">
+                <span className="text-primary flex items-center gap-1.5 text-[17px] leading-[21px] font-bold">
                     <span className="truncate">{name}</span> {mark}
                 </span>
-                <span className="text-muted-foreground block truncate text-[13px] leading-snug">{sub}</span>
+                <span className="text-muted-foreground mt-[3px] block truncate text-[13px] leading-4">{sub}</span>
             </span>
             {left > 0 && (
                 <span className="flex shrink-0 flex-col items-end">
-                    <span className="text-primary text-[22px] leading-tight font-bold tabular-nums">{left}</span>
-                    <span className="text-muted-foreground text-xs">{t('shopping.left')}</span>
+                    <span className="text-primary text-[22px] leading-[27px] font-bold tabular-nums">{left}</span>
+                    <span className="text-muted-foreground/85 text-xs leading-[15px]">{t('shopping.left')}</span>
                 </span>
             )}
         </Link>
@@ -108,6 +108,7 @@ export default function Shopping({
         <AppLayout hideMobileHeader breadcrumbs={[{ title: t('nav.shopping'), href: '/m/shopping' }]}>
             <Head title={t('nav.shopping')} />
             <ShoppingPage
+                className="gap-6"
                 back="/dashboard"
                 actions={
                     <>
@@ -116,14 +117,14 @@ export default function Shopping({
                     </>
                 }
                 lead={
-                    <span className="bg-accent-strong text-accent-strong-foreground flex size-8 shrink-0 items-center justify-center rounded-[10px]">
-                        <ShoppingCart className="size-[18px]" />
+                    <span className="bg-accent-strong text-accent-strong-foreground flex size-8 shrink-0 items-center justify-center rounded-[9px]">
+                        <ShoppingCart className="size-[17px]" />
                     </span>
                 }
                 title={t('nav.shopping')}
             >
                 {tabs.length > 1 && (
-                    <div role="tablist" className="bg-muted flex h-11 rounded-full p-1">
+                    <div role="tablist" className="bg-primary/[0.07] flex h-9 rounded-full p-0.5">
                         {tabs.map((x) => (
                             <button
                                 key={x.key}
@@ -132,7 +133,7 @@ export default function Shopping({
                                 aria-selected={view === x.key}
                                 onClick={() => pick(x.key)}
                                 className={cn(
-                                    'text-primary min-w-0 flex-1 truncate rounded-full px-2 text-[15px] font-medium',
+                                    'text-primary min-w-0 flex-1 truncate rounded-full px-2 text-[13px] font-medium tracking-[-0.1px]',
                                     view === x.key && 'bg-surface-card font-semibold shadow-sm',
                                 )}
                             >
@@ -155,7 +156,7 @@ export default function Shopping({
                         />
                         <PendingAdds />
                         {api.items.length === 0 && (
-                            <div className="flex min-h-[calc(100dvh-17rem)] items-center justify-center">
+                            <div className="flex min-h-[calc(100dvh-16.625rem)] items-center justify-center">
                                 <button
                                     type="button"
                                     onClick={() => setTarget({})}
@@ -199,12 +200,12 @@ export default function Shopping({
                                 />
                             );
                         })}
-                        {archivedCount > 0 && (
-                            <QuietLink icon={Archive} href="/m/shopping/archived">
-                                {t('shopping.n_archived_lists', { count: archivedCount })}
-                            </QuietLink>
-                        )}
                     </div>
+                )}
+                {view === 'lists' && archivedCount > 0 && (
+                    <QuietLink icon={Archive} href="/m/shopping/archived">
+                        {t('shopping.n_archived_lists', { count: archivedCount })}
+                    </QuietLink>
                 )}
 
                 {view === 'shops' && (

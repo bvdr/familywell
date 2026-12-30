@@ -191,7 +191,7 @@
     "no": "Nee",
     "aisles": "Gangpaden",
     "aisles_drag": "Gangpaden · sleep om te ordenen",
-    "aisles_guessed": "‘:set’ is geraden uit de naam. Tik op een andere set om te wisselen; ordenen en hernoemen kan later.",
+    "aisles_guessed": ":set is geraden uit de naam. Tik op een andere set om te wisselen; ordenen en hernoemen kan later.",
     "already_in_items": ":name staat al bij je items.",
     "left": "over",
     "x_of_y_bought": ":bought van :total gekocht",

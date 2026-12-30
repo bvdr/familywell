@@ -99,19 +99,30 @@ export function ShopPicker({
             on={x.name === value}
             onClick={() => pick(x.name)}
             title={x.name}
-            lead={<ShopLogo {...x} className="-ml-1 size-8 rounded-[10px] text-sm" />}
+            lead={<ShopLogo {...x} className="size-8 rounded-[10px] text-[13px]" />}
         />
     ));
     const any = <PickRow on={value === null} onClick={() => pick(null)} title={none ?? t('shopping.any_shop')} />;
-    const add = <AddRow onClick={() => setCreating(true)}>{t('shopping.add_new_shop')}</AddRow>;
+    const add = (
+        <AddRow wide={shops.length > 0} onClick={() => setCreating(true)}>
+            {t('shopping.add_new_shop')}
+        </AddRow>
+    );
 
     return (
         <>
-            <Sheet open={open} onOpenChange={(o) => !o && onClose()} title={title ?? t('shopping.where_to_buy')}>
-                <div className="flex flex-col gap-4 pb-4">
+            {/* New shop takes the picker's place, as in ListPickSheet. */}
+            <Sheet
+                open={open && !creating}
+                onOpenChange={(o) => !o && onClose()}
+                title={title ?? t('shopping.where_to_buy')}
+                // Searchable, so it keeps its height while the results shrink.
+                className={many ? 'max-md:h-[91.5dvh]' : undefined}
+            >
+                <div className="flex flex-col gap-[18px] pb-6">
                     {many && (
-                        <label className="bg-surface focus-within:border-primary focus-within:bg-surface-card flex min-h-12 items-center gap-2.5 rounded-2xl border-2 border-transparent px-3.5">
-                            <Search className="text-muted-foreground size-[18px] shrink-0" />
+                        <label className="group bg-surface focus-within:border-primary focus-within:bg-surface-card flex h-12 items-center gap-2.5 rounded-[14px] border-2 border-transparent pr-2 pl-3">
+                            <Search className="text-muted-foreground group-focus-within:text-primary size-[18px] shrink-0" />
                             <input
                                 value={q}
                                 onChange={(e) => setQ(e.target.value)}
@@ -124,29 +135,29 @@ export function ShopPicker({
                                     type="button"
                                     onClick={() => setQ('')}
                                     aria-label={t('shopping.clear')}
-                                    className="bg-surface text-primary flex size-7 shrink-0 items-center justify-center rounded-full"
+                                    className="bg-surface text-primary flex size-[26px] shrink-0 items-center justify-center rounded-full"
                                 >
-                                    <X className="size-3.5" />
+                                    <X className="size-[13px]" />
                                 </button>
                             )}
                         </label>
                     )}
                     {s ? (
-                        <SheetCard>
+                        <SheetCard dense>
                             {rows}
                             {!exact && (
-                                <AddRow disabled={adding} onClick={() => void addTyped()}>
+                                <AddRow wide disabled={adding} onClick={() => void addTyped()}>
                                     {t('shopping.add_typed_shop', { name: q.trim() })}
                                 </AddRow>
                             )}
                         </SheetCard>
                     ) : many ? (
                         <>
-                            <SheetCard>
+                            <SheetCard dense>
                                 {any}
                                 {add}
                             </SheetCard>
-                            <SheetCard>{rows}</SheetCard>
+                            <SheetCard dense>{rows}</SheetCard>
                         </>
                     ) : (
                         <SheetCard>
@@ -155,7 +166,7 @@ export function ShopPicker({
                             {add}
                         </SheetCard>
                     )}
-                    {!many && <p className="text-muted-foreground text-sm leading-normal">{help ?? t('shopping.shop_help')}</p>}
+                    {!many && <p className="text-muted-foreground text-[13px] leading-[19px]">{help ?? t('shopping.shop_help')}</p>}
                 </div>
             </Sheet>
             <NewShopSheet open={creating} onClose={() => setCreating(false)} catalog={catalog} onCreated={(x) => pick(x.name)} />
@@ -239,7 +250,7 @@ export function NewShopSheet({
                     </Cta>
                 }
             >
-                <div className="flex flex-col gap-3 pb-3">
+                <div className="flex flex-col gap-[18px]">
                     <NameField
                         inputRef={nameRef}
                         label={t('shopping.shop_name')}
@@ -274,10 +285,11 @@ export function NewShopSheet({
             <Sheet
                 open={sub === 'aisles'}
                 onOpenChange={(o) => !o && setSub(null)}
+                compact
                 title={name.trim() ? t('shopping.aisles_for', { name: name.trim() }) : t('shopping.aisles')}
             >
-                <div className="flex flex-col gap-4 pb-4">
-                    <p className="text-primary text-[15px] leading-normal">{t('shopping.aisles_guessed', { set: label(guess) })}</p>
+                <div className="flex flex-col gap-4 pb-6">
+                    <p className="text-primary/90 text-sm leading-5">{t('shopping.aisles_guessed', { set: label(guess) })}</p>
                     <TemplateCards
                         templates={catalog.templates}
                         value={template ?? guess}
@@ -321,7 +333,7 @@ export function NameField({
 }) {
     return (
         <label className="flex flex-col gap-1.5">
-            <span className="text-primary text-[13px] font-semibold">{label}</span>
+            <span className="text-primary text-[13px] leading-4 font-semibold">{label}</span>
             <Input
                 ref={inputRef}
                 value={value}
@@ -330,7 +342,7 @@ export function NameField({
                 onPaste={onPaste}
                 maxLength={maxLength}
                 autoComplete="off"
-                className="bg-surface-card focus-visible:border-primary h-[52px] rounded-2xl px-4 text-[17px] focus-visible:border-2 focus-visible:ring-0 md:text-[17px]"
+                className="bg-surface-card focus-visible:border-primary h-[52px] rounded-[14px] px-[15px] text-[17px] focus-visible:border-2 focus-visible:px-3.5 focus-visible:ring-0 md:text-[17px]"
             />
         </label>
     );

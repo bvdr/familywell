@@ -1,5 +1,6 @@
 import {
     Calendar,
+    ChevronRight,
     ChevronsUpDown,
     Layers,
     ListChecks,
@@ -26,6 +27,7 @@ import { appLocale, useT, type TFn } from '@/lib/i18n';
 import { aisleIcon, aislesOf, bumpQuantity, normalizeItemName, shopOf, type Catalog, type Item, type ListRef } from '@/lib/shopping';
 import { newClientKey, send } from '@/lib/shopping-outbox';
 import { guessUnit, splitQuantity, UNITS } from '@/lib/shopping-units';
+import { cn } from '@/lib/utils';
 
 /** What the sheet is open on: a new item (with the list / shop of the page it was opened from), or an existing one. */
 export type ItemTarget = { item: Item } | { listId?: number | null; store?: string | null };
@@ -234,7 +236,8 @@ export function ItemSheet({
                     )
                 }
             >
-                <div className="flex flex-col gap-3 pb-3">
+                {/* The design leaves more air before the button here than on the other sheets, most with the details closed. */}
+                <div className={cn('flex flex-col gap-[18px]', !editing && (details ? 'max-md:pb-[19px]' : 'max-md:pb-12'))}>
                     <NameField
                         inputRef={nameRef}
                         label={t('shopping.item_label')}
@@ -249,40 +252,38 @@ export function ItemSheet({
                             onPasteLines(text);
                         }}
                     />
-                    <div className="mt-1">
-                        <SheetCard>
-                            <SheetRow icon={Package} label={t('shopping.quantity')}>
-                                <span className="bg-muted -mr-2 ml-auto flex shrink-0 items-center rounded-full p-[3px]">
-                                    <button
-                                        type="button"
-                                        onClick={() => step(-1)}
-                                        aria-label={t('shopping.decrease')}
-                                        className="bg-surface-card text-primary flex size-9 items-center justify-center rounded-full"
-                                    >
-                                        <Minus className="size-4" />
-                                    </button>
-                                    <span aria-live="polite" className="text-primary min-w-10 px-1.5 text-center text-lg font-bold tabular-nums">
-                                        {draft.n ?? '–'}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => step(1)}
-                                        aria-label={t('shopping.increase')}
-                                        className="bg-accent-strong text-accent-strong-foreground border-accent-strong-foreground flex size-9 items-center justify-center rounded-full border"
-                                    >
-                                        <Plus className="size-4" />
-                                    </button>
+                    <SheetCard>
+                        <SheetRow icon={Package} label={t('shopping.quantity')}>
+                            <span className="bg-border -mr-2 ml-auto flex shrink-0 items-center rounded-full p-[3px]">
+                                <button
+                                    type="button"
+                                    onClick={() => step(-1)}
+                                    aria-label={t('shopping.decrease')}
+                                    className="bg-surface-card text-primary flex size-9 items-center justify-center rounded-full"
+                                >
+                                    <Minus className="size-[18px]" />
+                                </button>
+                                <span aria-live="polite" className="text-primary min-w-10 px-1.5 text-center text-[17px] font-bold tabular-nums">
+                                    {draft.n ?? '–'}
                                 </span>
-                            </SheetRow>
-                            <SheetRow
-                                icon={Store}
-                                label={t('shopping.where_to_buy')}
-                                value={shop ?? t('shopping.any_shop')}
-                                strong
-                                onClick={() => setSub('shop')}
-                            />
-                        </SheetCard>
-                    </div>
+                                <button
+                                    type="button"
+                                    onClick={() => step(1)}
+                                    aria-label={t('shopping.increase')}
+                                    className="bg-accent-strong text-accent-strong-foreground border-accent-strong-foreground flex size-9 items-center justify-center rounded-full border"
+                                >
+                                    <Plus className="size-[18px]" />
+                                </button>
+                            </span>
+                        </SheetRow>
+                        <SheetRow
+                            icon={Store}
+                            label={t('shopping.where_to_buy')}
+                            value={shop ?? t('shopping.any_shop')}
+                            strong
+                            onClick={() => setSub('shop')}
+                        />
+                    </SheetCard>
                     <DetailsToggle open={details} onToggle={() => setDetails(!details)} />
                     {details && (
                         <SheetCard>
@@ -305,7 +306,8 @@ export function ItemSheet({
                             />
                             {/* The phone's own date picker and select, laid invisibly over the row's value. */}
                             <SheetRow icon={Calendar} label={t('shopping.needed_by')}>
-                                <span className="text-muted-foreground ml-auto truncate text-base">{dueText}</span>
+                                <span className="text-muted-foreground ml-auto truncate text-[15px]">{dueText}</span>
+                                {!draft.due && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
                                 <input
                                     type="date"
                                     value={draft.due}
@@ -326,8 +328,8 @@ export function ItemSheet({
                                 )}
                             </SheetRow>
                             <SheetRow icon={Ruler} label={t('shopping.unit')}>
-                                <span className="bg-muted text-primary relative ml-auto flex h-8 min-w-0 items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold">
-                                    {!unitPicked && unit && <Sparkles className="text-muted-foreground size-3.5 shrink-0" />}
+                                <span className="bg-border text-primary relative ml-auto flex h-[31px] min-w-0 items-center gap-1.5 rounded-[10px] px-3 text-sm font-semibold">
+                                    {!unitPicked && unit && <Sparkles className="text-muted-foreground size-[13px] shrink-0" />}
                                     <span className="truncate first-letter:uppercase">{unit ? unitText(t, unit, 1) : t('shopping.none')}</span>
                                     <ChevronsUpDown className="text-muted-foreground size-3.5 shrink-0" />
                                     <select
@@ -369,7 +371,7 @@ export function ItemSheet({
                                     maxLength={255}
                                     placeholder={t('shopping.note_hint')}
                                     aria-label={t('shopping.note_label')}
-                                    className="text-primary placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-base outline-none"
+                                    className="text-primary placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[15px]"
                                 />
                             </label>
                         </SheetCard>
@@ -381,7 +383,7 @@ export function ItemSheet({
                                 api.remove(editing.id);
                                 onClose();
                             }}
-                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-[15px] font-semibold"
+                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-sm font-semibold"
                         >
                             <Trash2 className="size-4" /> {t('shopping.delete_item')}
                         </button>

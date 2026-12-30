@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { ShopLogo } from '@/components/shopping/shop-logo';
 import { NewShopSheet } from '@/components/shopping/shop-sheets';
 import { SortableCard } from '@/components/shopping/sortable';
-import { EYEBROW, ShoppingPage, UndoToast } from '@/components/shopping/ui';
+import { EYEBROW_SM, ShoppingPage, UndoToast } from '@/components/shopping/ui';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
@@ -43,37 +43,38 @@ export default function YourShops({
     return (
         <AppLayout
             hideMobileHeader
+            hideTabBar
             breadcrumbs={[
                 { title: t('nav.shopping'), href: '/m/shopping' },
                 { title: t('shopping.your_shops'), href: '/m/shopping/settings/shops' },
             ]}
         >
             <Head title={t('shopping.your_shops')} />
-            <ShoppingPage back="/m/shopping/settings" title={t('shopping.your_shops')}>
-                <section className="flex flex-col gap-2.5">
-                    {shops.length > 1 && <h2 className={`${EYEBROW} px-1`}>{t('shopping.drag_to_reorder')}</h2>}
+            <ShoppingPage className="gap-[22px]" back="/m/shopping/settings" title={t('shopping.your_shops')}>
+                <section className="flex flex-col gap-2">
+                    {shops.length > 1 && <h2 className={EYEBROW_SM}>{t('shopping.drag_to_reorder')}</h2>}
                     <SortableCard
                         rows={shops}
                         onOrder={order}
                         render={(s) => (
-                            <Link href={route('shopping.shops.aisles', s.id)} prefetch className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-4">
-                                <ShopLogo {...s} className="size-9 rounded-[11px] text-sm" />
+                            <Link href={route('shopping.shops.aisles', s.id)} prefetch className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-4">
+                                <ShopLogo {...s} />
                                 <span className="min-w-0 flex-1">
-                                    <span className="text-primary block truncate text-base font-semibold">{s.name}</span>
-                                    <span className="text-muted-foreground block truncate text-[13px]">
+                                    <span className="text-primary block truncate text-base leading-[19px] font-semibold">{s.name}</span>
+                                    <span className="text-muted-foreground mt-[3px] block truncate text-[13px] leading-4 font-medium">
                                         {s.toBuy ? t('shopping.n_to_buy', { count: s.toBuy }) : t('shopping.nothing_to_buy')}
                                     </span>
                                 </span>
-                                <ChevronRight className="text-muted-foreground size-[18px] shrink-0" />
+                                <ChevronRight className="text-muted-foreground size-4 shrink-0" />
                             </Link>
                         )}
                         add={{ label: t('shopping.add_a_shop'), sub: t('shopping.add_a_shop_sub'), onClick: () => setAdding(true) }}
                     />
-                    <p className="text-muted-foreground px-1 text-sm leading-normal">{t('shopping.remove_shop_hint')}</p>
+                    <p className="text-muted-foreground text-[13px] leading-[18px]">{t('shopping.remove_shop_hint')}</p>
                 </section>
             </ShoppingPage>
             {toast && (
-                <div className="fixed inset-x-0 bottom-[calc(6.5rem+env(safe-area-inset-bottom))] z-30 md:bottom-6 md:left-(--sidebar-width)">
+                <div className="fixed inset-x-0 bottom-[max(1.75rem,calc(0.5rem+env(safe-area-inset-bottom)))] z-30 md:bottom-6 md:left-(--sidebar-width)">
                     <div className="mx-auto w-full max-w-2xl px-4">
                         <UndoToast
                             onUndo={() => {

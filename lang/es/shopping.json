@@ -191,7 +191,7 @@
     "no": "No",
     "aisles": "Pasillos",
     "aisles_drag": "Pasillos · arrastra para ordenar",
-    "aisles_guessed": "«:set» se ha adivinado por el nombre. Toca otro conjunto para cambiar; luego puedes ordenar y renombrar los pasillos.",
+    "aisles_guessed": ":set se ha adivinado por el nombre. Toca otro conjunto para cambiar; luego puedes ordenar y renombrar los pasillos.",
     "already_in_items": ":name ya está en tus artículos.",
     "left": "quedan",
     "x_of_y_bought": ":bought de :total comprados",

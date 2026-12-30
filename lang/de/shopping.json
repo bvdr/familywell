@@ -191,7 +191,7 @@
     "no": "Nein",
     "aisles": "Gänge",
     "aisles_drag": "Gänge · zum Sortieren ziehen",
-    "aisles_guessed": "„:set“ wurde aus dem Namen erraten. Tippe auf ein anderes Set; umsortieren und umbenennen geht später.",
+    "aisles_guessed": ":set wurde aus dem Namen erraten. Tippe auf ein anderes Set; umsortieren und umbenennen geht später.",
     "already_in_items": ":name ist schon bei deinen Artikeln.",
     "left": "übrig",
     "x_of_y_bought": ":bought von :total gekauft",

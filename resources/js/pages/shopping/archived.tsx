@@ -22,6 +22,7 @@ export default function ArchivedLists({ lists }: { lists: List[] }) {
     return (
         <AppLayout
             hideMobileHeader
+            hideTabBar
             breadcrumbs={[
                 { title: t('nav.shopping'), href: '/m/shopping' },
                 { title: t('shopping.archived_lists'), href: '/m/shopping/archived' },
@@ -30,18 +31,20 @@ export default function ArchivedLists({ lists }: { lists: List[] }) {
             <Head title={t('shopping.archived_lists')} />
             <ShoppingPage back="/m/shopping/lists" title={t('shopping.archived_lists')}>
                 {shown.length > 0 && (
-                    <div className={`${CARD} divide-border divide-y`}>
+                    <div className="flex flex-col gap-3">
                         {shown.map((l) => {
                             const Icon = listIcon(l.icon);
                             return (
-                                <div key={l.id} className="flex items-center gap-3 pr-4">
-                                    <Link href={route('shopping.show', l.id)} prefetch className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4">
+                                <div key={l.id} className={`${CARD} flex items-center gap-3.5 pr-4`}>
+                                    <Link href={route('shopping.show', l.id)} prefetch className="flex min-w-0 flex-1 items-center gap-3.5 py-4 pl-4">
                                         <span className="bg-surface text-primary flex size-10 shrink-0 items-center justify-center rounded-xl">
                                             <Icon className="size-5" />
                                         </span>
                                         <span className="min-w-0">
-                                            <span className="text-primary block truncate text-base font-semibold">{l.name}</span>
-                                            <span className="text-muted-foreground block truncate text-[13px]">
+                                            <span className="text-primary block text-[17px] leading-[21px] font-bold tracking-[-0.2px] break-words">
+                                                {l.name}
+                                            </span>
+                                            <span className="text-muted-foreground mt-[3px] block truncate text-[13px] leading-4">
                                                 {t('shopping.n_items', { count: l.itemCount })} · {day(l.archivedAt)}
                                             </span>
                                         </span>
@@ -50,7 +53,7 @@ export default function ArchivedLists({ lists }: { lists: List[] }) {
                                         type="button"
                                         onClick={() => restore(l)}
                                         aria-label={`${t('shopping.restore')}: ${l.name}`}
-                                        className="bg-surface text-primary min-h-9 shrink-0 rounded-full px-4 text-sm font-semibold"
+                                        className="bg-surface text-primary h-[34px] shrink-0 rounded-full px-3.5 text-[13px] font-semibold"
                                     >
                                         {t('shopping.restore')}
                                     </button>
@@ -59,7 +62,7 @@ export default function ArchivedLists({ lists }: { lists: List[] }) {
                         })}
                     </div>
                 )}
-                <p className="text-muted-foreground px-1 text-sm leading-normal">
+                <p className="text-muted-foreground text-[12.5px] leading-[18px] font-medium">
                     {t(shown.length ? 'shopping.archived_help' : 'shopping.archived_none')}
                 </p>
             </ShoppingPage>

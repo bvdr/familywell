@@ -1,23 +1,9 @@
 import { Head } from '@inertiajs/react';
-import {
-    Archive,
-    ArrowDownUp,
-    CircleCheck,
-    Copy,
-    MapPin,
-    Mic,
-    Sparkles,
-    Store,
-    Sun,
-    Timer,
-    Trash2,
-    WandSparkles,
-    type LucideIcon,
-} from 'lucide-react';
+import { Archive, ArrowDownUp, Copy, EyeOff, MapPin, Mic, Sparkles, Store, Sun, Timer, Trash2, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
-import { SettingsGroup, SettingsRow, SettingsSwitch } from '@/components/settings-ui';
-import { ChoiceSheet, ShoppingPage } from '@/components/shopping/ui';
+import { SettingsSwitch } from '@/components/settings-ui';
+import { ChoiceSheet, SetGroup, SetRow, ShoppingPage } from '@/components/shopping/ui';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
@@ -61,79 +47,70 @@ export default function ShoppingSettings({
     const sorts: Record<Sort, string> = { aisle: t('shopping.sort_aisle'), az: t('shopping.sort_az'), added: t('shopping.sort_added') };
     const days = (n: number) => t('shopping.n_days', { count: n });
     const toggle = (icon: LucideIcon, key: Switch, title: string, sub?: string) => (
-        <SettingsRow
-            icon={icon}
-            title={<span className="block whitespace-normal">{title}</span>} // long names wrap beside the switch
-            sub={sub}
-            right={<SettingsSwitch on={s[key]} onToggle={() => set({ [key]: !s[key] })} label={title} />}
-        />
+        <SetRow icon={icon} label={title} sub={sub}>
+            <SettingsSwitch small on={s[key]} onToggle={() => set({ [key]: !s[key] })} label={title} />
+        </SetRow>
     );
 
     return (
         <AppLayout
             hideMobileHeader
+            hideTabBar
             breadcrumbs={[
                 { title: t('nav.shopping'), href: '/m/shopping' },
                 { title: t('shopping.shopping_settings'), href: '/m/shopping/settings' },
             ]}
         >
             <Head title={t('shopping.shopping_settings')} />
-            <ShoppingPage back="/m/shopping" title={t('shopping.shopping_settings')}>
-                <SettingsGroup label={t('shopping.s_shops')}>
-                    <SettingsRow icon={Store} title={t('shopping.your_shops')} value={String(shops.length)} href="/m/shopping/settings/shops" />
-                </SettingsGroup>
+            <ShoppingPage className="gap-[22px]" back="/m/shopping" title={t('shopping.shopping_settings')}>
+                <SetGroup label={t('shopping.s_shops')}>
+                    <SetRow icon={Store} label={t('shopping.your_shops')} value={String(shops.length)} href="/m/shopping/settings/shops" />
+                </SetGroup>
 
-                <SettingsGroup label={t('shopping.s_new_lists')}>
-                    <SettingsRow
+                <SetGroup label={t('shopping.s_new_lists')}>
+                    <SetRow
                         icon={MapPin}
-                        title={t('shopping.default_shop')}
+                        label={t('shopping.default_shop')}
                         value={s.default_shop ?? t('shopping.none')}
                         onClick={() => setPick('shop')}
                     />
-                    <SettingsRow icon={ArrowDownUp} title={t('shopping.sort_items')} value={sorts[s.sort]} onClick={() => setPick('sort')} />
-                </SettingsGroup>
+                    <SetRow icon={ArrowDownUp} label={t('shopping.sort_items')} value={sorts[s.sort]} onClick={() => setPick('sort')} />
+                </SetGroup>
 
-                <SettingsGroup label={t('shopping.s_helpers')}>
+                <SetGroup label={t('shopping.s_helpers')}>
                     {/* Only where the AI is set up: without it there is nothing to switch. */}
                     {aiEnabled && toggle(Sparkles, 'ai_sort', t('shopping.ai_sort'))}
                     {toggle(Copy, 'warn_duplicates', t('shopping.warn_duplicates'))}
                     {toggle(Sun, 'keep_awake', t('shopping.keep_awake'))}
-                    <SettingsRow
+                    <SetRow
                         icon={Mic}
-                        title={t('shopping.voice_language')}
+                        label={t('shopping.voice_language')}
                         sub={t('shopping.voice_language_sub')}
                         value={VOICE_LANGS.find((l) => l.code === voice)?.label ?? voice}
                         onClick={() => setPick('voice')}
                     />
-                </SettingsGroup>
+                </SetGroup>
 
-                <div className="flex flex-col gap-2.5">
-                    <SettingsGroup label={t('shopping.bought_items')}>
-                        {toggle(CircleCheck, 'hide_bought', t('shopping.hide_bought'), t('shopping.hide_bought_sub'))}
-                        {toggle(WandSparkles, 'auto_clean', t('shopping.auto_clean'), t('shopping.auto_clean_sub'))}
-                        {s.auto_clean && (
-                            <SettingsRow
-                                icon={Timer}
-                                title={t('shopping.clean_after')}
-                                value={days(s.clean_after_days)}
-                                onClick={() => setPick('days')}
-                            />
-                        )}
-                        <SettingsRow
-                            icon={Trash2}
-                            title={t('shopping.recently_deleted')}
-                            value={t('shopping.kept_30_days')}
-                            href="/settings/recently-deleted"
-                        />
-                    </SettingsGroup>
-                    <p className="text-muted-foreground px-1 text-sm leading-normal">
-                        {s.auto_clean ? t('shopping.cleanup_note', { count: s.clean_after_days }) : t('shopping.cleanup_note_off')}
-                    </p>
-                </div>
+                <SetGroup
+                    label={t('shopping.bought_items')}
+                    foot={s.auto_clean ? t('shopping.cleanup_note', { count: s.clean_after_days }) : t('shopping.cleanup_note_off')}
+                >
+                    {toggle(EyeOff, 'hide_bought', t('shopping.hide_bought'), t('shopping.hide_bought_sub'))}
+                    {toggle(Sparkles, 'auto_clean', t('shopping.auto_clean'), t('shopping.auto_clean_sub'))}
+                    {s.auto_clean && (
+                        <SetRow icon={Timer} label={t('shopping.clean_after')} value={days(s.clean_after_days)} onClick={() => setPick('days')} />
+                    )}
+                    <SetRow
+                        icon={Trash2}
+                        label={t('shopping.recently_deleted')}
+                        value={t('shopping.kept_30_days')}
+                        href="/settings/recently-deleted"
+                    />
+                </SetGroup>
 
-                <SettingsGroup label={t('shopping.s_archive')}>
-                    <SettingsRow icon={Archive} title={t('shopping.archived_lists')} value={String(archived)} href="/m/shopping/archived" />
-                </SettingsGroup>
+                <SetGroup label={t('shopping.s_archive')}>
+                    <SetRow icon={Archive} label={t('shopping.archived_lists')} value={String(archived)} href="/m/shopping/archived" />
+                </SetGroup>
             </ShoppingPage>
 
             <ChoiceSheet

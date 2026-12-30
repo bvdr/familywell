@@ -9,7 +9,7 @@ export function ShopLogo({
     name,
     logo,
     icon,
-    className = 'size-10 rounded-xl',
+    className = 'size-10 rounded-xl text-[15px]',
 }: {
     name: string;
     logo?: string | null;
@@ -19,14 +19,14 @@ export function ShopLogo({
     if (logo) {
         return (
             <span className={`flex shrink-0 items-center justify-center overflow-hidden border bg-white ${className}`}>
-                <img src={logo} alt="" loading="lazy" decoding="async" className="size-full object-contain p-0.5" />
+                <img src={logo} alt="" loading="lazy" decoding="async" className="size-full object-contain" />
             </span>
         );
     }
     const Icon = icon && icon !== 'store' ? listIcon(icon) : null;
     const letter = name.trim().charAt(0).toLocaleUpperCase();
     return (
-        <span className={`bg-surface text-primary flex shrink-0 items-center justify-center font-bold ${className}`} aria-hidden>
+        <span className={`bg-surface text-primary flex shrink-0 items-center justify-center font-bold tracking-normal ${className}`} aria-hidden>
             {Icon ? <Icon className="size-1/2" /> : letter || <Store className="size-5" />}
         </span>
     );

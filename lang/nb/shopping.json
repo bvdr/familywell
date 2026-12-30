@@ -191,7 +191,7 @@
     "no": "Nei",
     "aisles": "Avdelinger",
     "aisles_drag": "Avdelinger · dra for å sortere",
-    "aisles_guessed": "«:set» ble gjettet ut fra navnet. Trykk på et annet sett for å bytte; du kan sortere og gi nytt navn senere.",
+    "aisles_guessed": ":set ble gjettet ut fra navnet. Trykk på et annet sett for å bytte; du kan sortere og gi nytt navn senere.",
     "already_in_items": ":name står allerede blant varene dine.",
     "left": "igjen",
     "x_of_y_bought": ":bought av :total kjøpt",

@@ -7,7 +7,7 @@ import { ShopLogo } from '@/components/shopping/shop-logo';
 import { IconSheet, NameField, SaveFailed } from '@/components/shopping/shop-sheets';
 import { SortableCard } from '@/components/shopping/sortable';
 import { TemplateCards } from '@/components/shopping/templates';
-import { CARD, Cta, EYEBROW, QuietLink, Sheet, SheetCard, SheetRow, ShoppingPage } from '@/components/shopping/ui';
+import { CARD, Cta, EYEBROW_SM, LINES, QuietLink, SetRow, Sheet, SheetCard, SheetRow, ShoppingPage } from '@/components/shopping/ui';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
 import { aisleIcon, callJson, similarShop, type Shop, type Template } from '@/lib/shopping';
@@ -92,6 +92,7 @@ export default function ShopAisles({
     return (
         <AppLayout
             hideMobileHeader
+            hideTabBar
             breadcrumbs={[
                 { title: t('nav.shopping'), href: '/m/shopping' },
                 { title: t('shopping.your_shops'), href: '/m/shopping/settings/shops' },
@@ -99,10 +100,15 @@ export default function ShopAisles({
             ]}
         >
             <Head title={shop.name} />
-            <ShoppingPage back="/m/shopping/settings/shops" lead={<ShopLogo {...shop} className="size-8 rounded-[10px] text-sm" />} title={shop.name}>
-                <div className={`${CARD} divide-border divide-y`}>
-                    <SheetRow icon={Type} label={t('shopping.name_label')} value={shop.name} onClick={() => open('name')} />
-                    <SheetRow
+            <ShoppingPage
+                className="gap-[22px]"
+                back="/m/shopping/settings/shops"
+                lead={<ShopLogo {...shop} className="size-8 rounded-[9px] text-sm" />}
+                title={shop.name}
+            >
+                <div className={`${CARD} ${LINES}`}>
+                    <SetRow icon={Type} label={t('shopping.name_label')} value={shop.name} onClick={() => open('name')} />
+                    <SetRow
                         icon={ImageIcon}
                         label={t('shopping.logo')}
                         value={t(shop.logo ? 'shopping.change' : 'shopping.add')}
@@ -110,8 +116,8 @@ export default function ShopAisles({
                     />
                 </div>
 
-                <section className="flex flex-col gap-2.5">
-                    <h2 className={`${EYEBROW} px-1`}>{t('shopping.aisles_drag')}</h2>
+                <section className="flex flex-col gap-2">
+                    <h2 className={EYEBROW_SM}>{t('shopping.aisles_drag')}</h2>
                     <SortableCard
                         rows={aisles}
                         onOrder={(next) => {
@@ -126,12 +132,12 @@ export default function ShopAisles({
                                     onClick={() => editAisle(a)}
                                     className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-4 text-left"
                                 >
-                                    <span className="bg-surface text-primary flex size-9 shrink-0 items-center justify-center rounded-[11px]">
+                                    <span className="bg-surface text-primary flex size-9 shrink-0 items-center justify-center rounded-[10px]">
                                         <Icon className="size-[18px]" />
                                     </span>
-                                    <span className="text-primary min-w-0 flex-1 truncate text-base font-semibold">{a.name}</span>
+                                    <span className="text-primary min-w-0 flex-1 truncate text-[15.5px] leading-[19px] font-semibold">{a.name}</span>
                                     {a.toBuy > 0 && (
-                                        <span className="text-muted-foreground shrink-0 text-[13px]">
+                                        <span className="text-muted-foreground shrink-0 text-[13px] font-medium">
                                             {t('shopping.n_to_buy', { count: a.toBuy })}
                                         </span>
                                     )}
@@ -140,10 +146,10 @@ export default function ShopAisles({
                         }}
                         add={{ label: t('shopping.add_an_aisle'), onClick: () => editAisle('new') }}
                     />
-                    <p className="text-muted-foreground px-1 text-sm leading-normal">{t('shopping.aisles_hint')}</p>
+                    <p className="text-muted-foreground text-[13px] leading-[18px] tracking-[-0.1px]">{t('shopping.aisles_hint')}</p>
                 </section>
 
-                <div className="flex flex-col items-center gap-1">
+                <div className="flex flex-col items-center gap-[22px]">
                     <QuietLink
                         icon={LayoutTemplate}
                         onClick={() => {
@@ -158,14 +164,16 @@ export default function ShopAisles({
                             {t('shopping.merge_link')}
                         </QuietLink>
                     )}
-                    <button
-                        type="button"
-                        onClick={() => confirm(t('shopping.confirm_delete_shop', { name: shop.name })) && router.delete(url)}
-                        className="text-destructive mt-2 flex min-h-11 items-center gap-2 text-[15px] font-semibold"
-                    >
-                        <Trash2 className="size-4" /> {t('shopping.delete_shop')}
-                    </button>
-                    <p className="text-muted-foreground text-center text-[13px]">{t('shopping.delete_shop_sub')}</p>
+                    <div className="flex flex-col items-center gap-1.5 pt-1">
+                        <button
+                            type="button"
+                            onClick={() => confirm(t('shopping.confirm_delete_shop', { name: shop.name })) && router.delete(url)}
+                            className="text-destructive flex h-[33px] items-center gap-1.5 text-sm font-semibold"
+                        >
+                            <Trash2 className="size-4" /> {t('shopping.delete_shop')}
+                        </button>
+                        <p className="text-muted-foreground text-center text-[13px] leading-4">{t('shopping.delete_shop_sub')}</p>
+                    </div>
                 </div>
             </ShoppingPage>
 
@@ -180,7 +188,7 @@ export default function ShopAisles({
                     </Cta>
                 }
             >
-                <div className="pb-3">
+                <div>
                     <NameField
                         inputRef={nameRef}
                         label={t('shopping.shop_name')}
@@ -193,7 +201,7 @@ export default function ShopAisles({
             </Sheet>
 
             <Sheet open={sheet === 'logo'} onOpenChange={(o) => !o && close()} title={t('shopping.logo')}>
-                <div className="flex flex-col gap-3 pb-4">
+                <div className="flex flex-col gap-[18px] pb-6">
                     <SheetCard>
                         <SheetRow icon={ImageUp} label={t('shopping.choose_picture')} value="" onClick={() => fileRef.current?.click()} />
                         {/* An icon only shows where there's no logo, so it's only offered then. */}
@@ -207,7 +215,7 @@ export default function ShopAisles({
                                 close();
                                 router.delete(`${url}/logo`, { preserveScroll: true });
                             }}
-                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-[15px] font-semibold"
+                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-sm font-semibold"
                         >
                             <Trash2 className="size-4" /> {t('shopping.remove_picture')}
                         </button>
@@ -243,6 +251,7 @@ export default function ShopAisles({
             <Sheet
                 open={sheet === 'replace'}
                 onOpenChange={(o) => !o && close()}
+                compact
                 title={t('shopping.replace_aisles_title', { name: shop.name })}
                 footer={
                     <Cta onClick={async () => (await call('POST', `${url}/aisles/template`, { template })) && close()}>
@@ -250,8 +259,8 @@ export default function ShopAisles({
                     </Cta>
                 }
             >
-                <div className="flex flex-col gap-4 pb-3">
-                    <p className="text-primary text-[15px] leading-normal">{t('shopping.replace_aisles_sub')}</p>
+                <div className="-mb-0.5 flex flex-col gap-4">
+                    <p className="text-primary/90 text-sm leading-5">{t('shopping.replace_aisles_sub')}</p>
                     {failed && <SaveFailed />}
                     <TemplateCards templates={templates} value={template} onPick={setTemplate} />
                 </div>
@@ -260,16 +269,19 @@ export default function ShopAisles({
             <Sheet
                 open={sheet === 'merge'}
                 onOpenChange={(o) => !o && close()}
+                compact
                 title={t('shopping.merge_title')}
                 footer={
                     <Cta disabled={!into} onClick={() => into && router.post(`${url}/merge`, { into: into.id })}>
-                        <Merge className="mr-2 inline size-5 align-[-4px]" />
-                        {into ? t('shopping.merge_into', { name: into.name }) : t('shopping.merge_pick')}
+                        <span className="flex items-center justify-center gap-2">
+                            <Merge className="size-[18px] shrink-0" />{' '}
+                            {into ? t('shopping.merge_into', { name: into.name }) : t('shopping.merge_pick')}
+                        </span>
                     </Cta>
                 }
             >
-                <div className="flex flex-col gap-4 pb-3">
-                    <p className="text-primary text-[15px] leading-normal">{t('shopping.merge_sub', { name: shop.name })}</p>
+                <div className="-mb-0.5 flex flex-col gap-4">
+                    <p className="text-primary/90 text-sm leading-5">{t('shopping.merge_sub', { name: shop.name })}</p>
                     <SheetCard>
                         {mergeable.map((o) => {
                             const on = o.id === into?.id;
@@ -280,18 +292,18 @@ export default function ShopAisles({
                                     onClick={() => setInto(o)}
                                     aria-pressed={on}
                                     className={cn(
-                                        'flex min-h-[52px] items-center gap-3 px-3 py-2 text-left',
+                                        'flex min-h-[52px] items-center gap-3 py-2 pr-4 pl-3 text-left',
                                         on ? 'bg-sun-soft text-ink' : 'text-primary',
                                     )}
                                 >
-                                    <ShopLogo {...o} className="size-8 rounded-[10px] text-sm" />
-                                    <span className="min-w-0 flex-1 truncate text-base font-semibold">{o.name}</span>
+                                    <ShopLogo {...o} className="size-8 rounded-[10px] text-[13px]" />
+                                    <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{o.name}</span>
                                     {similar.includes(o) && (
                                         <span className={cn('shrink-0 text-[13px]', on ? 'text-ink-2' : 'text-muted-foreground')}>
                                             {t('shopping.similar_name')}
                                         </span>
                                     )}
-                                    {on && <Check className="size-5 shrink-0" />}
+                                    {on && <Check className="size-[18px] shrink-0" />}
                                 </button>
                             );
                         })}
@@ -310,7 +322,7 @@ export default function ShopAisles({
                     </Cta>
                 }
             >
-                <div className="flex flex-col gap-3 pb-3">
+                <div className="flex flex-col gap-[18px]">
                     <NameField
                         inputRef={nameRef}
                         label={t('shopping.aisle_name')}
@@ -324,7 +336,7 @@ export default function ShopAisles({
                         <button
                             type="button"
                             onClick={async () => (await call('DELETE', `/m/shopping/aisles/${editing.id}`)) && setEditing(null)}
-                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-[15px] font-semibold"
+                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-sm font-semibold"
                         >
                             <Trash2 className="size-4" /> {t('shopping.remove_aisle')}
                         </button>

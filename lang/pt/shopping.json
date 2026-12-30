@@ -191,7 +191,7 @@
     "no": "Não",
     "aisles": "Corredores",
     "aisles_drag": "Corredores · arrasta para ordenar",
-    "aisles_guessed": "«:set» foi adivinhado pelo nome. Toca noutro conjunto para mudar; podes ordenar e mudar nomes depois.",
+    "aisles_guessed": ":set foi adivinhado pelo nome. Toca noutro conjunto para mudar; podes ordenar e mudar nomes depois.",
     "already_in_items": ":name já está nos teus artigos.",
     "left": "faltam",
     "x_of_y_bought": ":bought de :total comprados",

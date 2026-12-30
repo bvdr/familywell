@@ -191,7 +191,7 @@
     "no": "Non",
     "aisles": "Rayons",
     "aisles_drag": "Rayons · glisser pour réordonner",
-    "aisles_guessed": "« :set » a été deviné d’après le nom. Touchez un autre modèle pour changer ; vous pourrez réordonner et renommer les rayons plus tard.",
+    "aisles_guessed": ":set a été deviné d’après le nom. Touchez un autre modèle pour changer ; vous pourrez réordonner et renommer les rayons plus tard.",
     "already_in_items": ":name est déjà dans vos articles.",
     "left": "restants",
     "x_of_y_bought": ":bought sur :total achetés",

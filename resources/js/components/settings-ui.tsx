@@ -138,7 +138,19 @@ export function SettingsRow({ icon: Icon, lead, tile, title, sub, value, href, o
 }
 
 /** The design's switch: dark track with a sun knob when on, pale when off. */
-export function SettingsSwitch({ on, onToggle, label, disabled }: { on: boolean; onToggle: () => void; label: string; disabled?: boolean }) {
+export function SettingsSwitch({
+    on,
+    onToggle,
+    label,
+    disabled,
+    small,
+}: {
+    on: boolean;
+    onToggle: () => void;
+    label: string;
+    disabled?: boolean;
+    small?: boolean; // 46x28, for Shopping settings' tighter rows; the hit area keeps its size
+}) {
     return (
         <button
             type="button"
@@ -147,12 +159,17 @@ export function SettingsSwitch({ on, onToggle, label, disabled }: { on: boolean;
             aria-label={label}
             disabled={disabled}
             onClick={onToggle}
-            className={cn('relative h-8 w-[52px] shrink-0 rounded-full transition-colors disabled:opacity-50', on ? 'bg-primary' : 'bg-muted border')}
+            className={cn(
+                'relative shrink-0 rounded-full transition-colors disabled:opacity-50',
+                small ? 'h-7 w-[46px] before:absolute before:-inset-2' : 'h-8 w-[52px]',
+                on ? 'bg-primary' : 'bg-muted border',
+            )}
         >
             <span
                 className={cn(
-                    'absolute top-1 size-6 rounded-full shadow-sm transition-all',
-                    on ? 'bg-accent-strong left-[24px]' : 'bg-surface-card left-1',
+                    'absolute rounded-full shadow-sm transition-all',
+                    small ? 'top-[3px] size-[22px]' : 'top-1 size-6',
+                    on ? cn('bg-accent-strong', small ? 'left-[21px]' : 'left-[24px]') : cn('bg-surface-card', small ? 'left-[3px]' : 'left-1'),
                 )}
             />
         </button>

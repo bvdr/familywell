@@ -8,11 +8,35 @@
 /* A computer: wide AND a mouse/trackpad. iPads are wide but touch, and install like a phone (onboarding step 4). */
 @custom-variant desk (@media (min-width: 64rem) and (pointer: fine));
 
+/* Bricolage Grotesque's 96pt optical size, bold: tighter letters for titles. Self-hosted from Google Fonts (OFL), because
+   @fontsource only has the small-text cut as a static file (its variable one is four times the size). Downloads only
+   where font-title is used. */
+@font-face {
+    font-family: 'Bricolage Grotesque 96pt';
+    font-weight: 700;
+    font-display: swap;
+    src: url('../fonts/bricolage-grotesque-96pt-700-latin-ext.woff2') format('woff2');
+    unicode-range:
+        U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+        U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: 'Bricolage Grotesque 96pt';
+    font-weight: 700;
+    font-display: swap;
+    src: url('../fonts/bricolage-grotesque-96pt-700-latin.woff2') format('woff2');
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+        U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
     --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --font-heading: 'Playfair Display', ui-serif, Georgia, Cambria, 'Times New Roman', serif;
     --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+    /* The same face in its large-title cut, as design-app.pen draws page and sheet titles (Shopping so far). */
+    --font-title: 'Bricolage Grotesque 96pt', 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
 
     /* FamilyWell brand colours (design-app.pen variables), fixed on purpose: unlike the skin tokens below they
        don't change with the theme. The onboarding is drawn in them (it runs before the app's skin matters),
@@ -314,9 +338,9 @@ homer-mascot::part(canvas) {
     }
 }
 
-/* Sheets stacked on each other (Shopping: New item > List > New list): one full dim over the page, then only a light one
-   over the sheet below. A full dim per sheet turned the page behind three of them black. */
-[data-vaul-overlay] ~ [data-vaul-overlay],
+/* Dialogs stacked on each other on a computer (Shopping: New item > List > New list): one full dim over the page, then only
+   a light one over the dialog below. Its 80% dim per dialog turned the page behind three of them black; the phone sheets'
+   40% stacks as the design draws it. */
 [data-slot='dialog-overlay'] ~ [data-slot='dialog-overlay'] {
     background-color: rgb(0 0 0 / 0.25);
 }

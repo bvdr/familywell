@@ -2,7 +2,7 @@ import { Check, CircleCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { MemberAvatar } from '@/components/member-avatar';
-import { CARD, EYEBROW } from '@/components/shopping/ui';
+import { CARD, EYEBROW, LINES } from '@/components/shopping/ui';
 import { useOptimistic } from '@/hooks/use-optimistic';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
@@ -80,28 +80,35 @@ function Row({
                 type="button"
                 onClick={onToggle}
                 aria-label={`${t(done ? 'shopping.mark_not_bought' : 'shopping.mark_bought')}: ${item.name}`}
-                className="flex shrink-0 items-center py-3 pr-3 pl-3.5"
+                className="flex shrink-0 items-center py-3 pr-3.5 pl-4"
             >
                 <span
                     className={cn(
-                        'flex size-7 items-center justify-center rounded-full border-[1.75px]',
-                        done ? 'border-primary bg-primary text-accent-strong' : 'border-primary/85',
+                        'flex size-[26px] items-center justify-center rounded-full border-2',
+                        done ? 'border-primary bg-primary text-accent-strong' : 'border-primary/90',
                     )}
                 >
                     {done && <Check className="size-4" />}
                 </span>
             </button>
-            <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 py-3 text-left">
-                <span className="min-w-0 flex-1">
-                    <span className="text-primary block truncate text-base leading-snug font-semibold">{item.name}</span>
-                    {sub && <span className="text-muted-foreground block truncate text-[13px] leading-snug font-medium">{sub}</span>}
+            <button type="button" onClick={onOpen} className={cn('flex min-w-0 flex-1 items-center gap-2 text-left', sub ? 'py-3.5' : 'py-[13px]')}>
+                <span className="mr-1.5 min-w-0 flex-1">
+                    <span className={cn('block truncate text-base leading-[19px] font-semibold', done ? 'text-muted-foreground' : 'text-primary')}>
+                        {item.name}
+                    </span>
+                    {sub && <span className="text-muted-foreground mt-[3px] block truncate text-[13px] leading-4 font-medium">{sub}</span>}
                 </span>
                 {item.quantity && (
-                    <span className="text-primary max-w-[45%] shrink-0 truncate text-[19px] leading-snug font-bold tracking-[-0.4px]">
+                    <span
+                        className={cn(
+                            'max-w-[45%] shrink-0 truncate text-[19px] leading-[23px] font-bold',
+                            done ? 'text-muted-foreground' : 'text-primary',
+                        )}
+                    >
                         {item.quantity}
                     </span>
                 )}
-                {member && <MemberAvatar userId={member.id} name={member.name} className="size-[26px] text-[11px]" />}
+                {member && <MemberAvatar userId={member.id} name={member.name} className="border-surface-card size-7 border-2 text-xs font-bold!" />}
             </button>
         </div>
     );
@@ -130,8 +137,9 @@ export function ItemGroups({
     const { items, isBought } = api;
     const shown = hideBought ? items.filter((i) => !isBought(i)) : items;
     const done = hideBought ? items.filter(isBought) : [];
-    const card = (xs: Item[]) => (
-        <div className={`${CARD} divide-border divide-y`}>
+    const card = (xs: Item[], bought = false) => (
+        // The Bought card fades as a whole; a ticked row that stays in place fades on its own (Row).
+        <div className={cn(CARD, LINES, bought && 'opacity-55 [&>*]:opacity-100')}>
             {xs.map((i) => (
                 <Row
                     key={i.id}
@@ -149,16 +157,16 @@ export function ItemGroups({
         <>
             {sort === 'aisle'
                 ? groupByAisle(shown, aisles, t('shopping.other')).map((g) => (
-                      <section key={g.aisle.slug} className="flex flex-col gap-2">
+                      <section key={g.aisle.slug} className="flex flex-col gap-2.5">
                           <GroupLabel icon={aisleIcon(g.aisle.icon)} name={g.aisle.name} count={g.items.filter((i) => !isBought(i)).length} />
                           {card(g.items)}
                       </section>
                   ))
                 : shown.length > 0 && card(sort === 'az' ? [...shown].sort((a, b) => a.name.localeCompare(b.name)) : shown)}
             {done.length > 0 && (
-                <section className="flex flex-col gap-2">
+                <section className="flex flex-col gap-2.5">
                     <GroupLabel icon={CircleCheck} name={t('shopping.bought_heading')} count={done.length} muted />
-                    {card(done)}
+                    {card(done, true)}
                 </section>
             )}
         </>
@@ -169,7 +177,7 @@ function GroupLabel({ icon: Icon, name, count, muted }: { icon: LucideIcon; name
     return (
         <h2 className={`${EYEBROW} flex items-center gap-2 px-1`}>
             <Icon className="size-[15px] shrink-0" /> <span className="min-w-0 truncate">{name}</span>
-            <span className={cn('ml-auto tabular-nums', !muted && 'text-primary')}>{count}</span>
+            <span className={cn('ml-auto tracking-normal tabular-nums', !muted && 'text-primary')}>{count}</span>
         </h2>
     );
 }

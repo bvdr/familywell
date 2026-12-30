@@ -191,7 +191,7 @@
     "no": "No",
     "aisles": "Aisles",
     "aisles_drag": "Aisles · drag to reorder",
-    "aisles_guessed": "“:set” was guessed from the name. Tap another set to switch; you can reorder and rename aisles later.",
+    "aisles_guessed": ":set was guessed from the name. Tap another set to switch; you can reorder and rename aisles later.",
     "already_in_items": ":name is already in your items.",
     "left": "left",
     "x_of_y_bought": ":bought of :total bought",

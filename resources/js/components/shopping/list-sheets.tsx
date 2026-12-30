@@ -39,7 +39,7 @@ function ListRows({
     const clean = prefs.cleanAfterDays;
     return (
         <>
-            <SheetCard>
+            <SheetCard className={strong ? 'rounded-[18px] font-medium [&>button]:min-h-[46px]' : undefined}>
                 <SheetRow
                     icon={listIcon(prefs.icon)}
                     label={t('shopping.icon')}
@@ -180,7 +180,7 @@ export function NewListSheet({
                 </Cta>
             }
         >
-            <div className="flex flex-col gap-3 pb-3">
+            <div className="flex flex-col gap-[18px]">
                 <NameField
                     inputRef={nameRef}
                     label={t('shopping.list_name')}
@@ -229,8 +229,9 @@ export function ListPickSheet({
     };
     return (
         <>
-            <Sheet open={open} onOpenChange={(o) => !o && onClose()} title={t('shopping.list_label')}>
-                <div className="flex flex-col gap-4 pb-4">
+            {/* New list takes the picker's place, so there's never a third sheet (and a third dim) on the pile. */}
+            <Sheet open={open && !creating} onOpenChange={(o) => !o && onClose()} title={t('shopping.list_label')}>
+                <div className="flex flex-col gap-[18px] pb-6">
                     <SheetCard>
                         <PickRow on={value === null} onClick={() => pick(null)} title={t('shopping.none')} />
                         {catalog.lists.map((l) => {
@@ -242,7 +243,7 @@ export function ListPickSheet({
                                     onClick={() => pick(l)}
                                     title={l.name}
                                     lead={
-                                        <span className="bg-surface text-primary -ml-1 flex size-8 shrink-0 items-center justify-center rounded-[10px]">
+                                        <span className="bg-surface text-primary flex size-8 shrink-0 items-center justify-center rounded-[10px]">
                                             <Icon className="size-4" />
                                         </span>
                                     }
@@ -251,7 +252,7 @@ export function ListPickSheet({
                         })}
                         <AddRow onClick={() => setCreating(true)}>{t('shopping.add_new_list')}</AddRow>
                     </SheetCard>
-                    <p className="text-muted-foreground text-sm leading-normal">{t('shopping.list_help')}</p>
+                    <p className="text-muted-foreground text-[13px] leading-[19px]">{t('shopping.list_help')}</p>
                 </div>
             </Sheet>
             <NewListSheet open={creating} onClose={() => setCreating(false)} catalog={catalog} onCreated={pick} />
@@ -289,10 +290,22 @@ export function EditListSheet({
         if (n && n !== list.name) patch({ name: n }, { name: n });
         onClose();
     };
-    const link = 'flex min-h-11 items-center gap-1.5 text-[15px] font-semibold';
+    const link = 'relative flex h-[33px] items-center before:absolute before:-inset-x-1 before:-inset-y-1 gap-1.5 text-sm font-semibold';
     return (
-        <Sheet open={open} onOpenChange={(o) => !o && close()} title={t('shopping.edit_list')} footer={<Cta onClick={close}>{t('common.done')}</Cta>}>
-            <div className="flex flex-col gap-4 pb-3">
+        <Sheet
+            open={open}
+            onOpenChange={(o) => !o && close()}
+            title={t('shopping.edit_list')}
+            compact
+            // This one is a white sheet with 46px rows and a slightly smaller button.
+            className="bg-surface-card max-md:[&>div:nth-child(4)]:bg-surface-card max-md:[--sheet-foot:30px] [&_h2]:tracking-[-0.6px] [&_input]:text-base [&_input]:font-medium [&_label]:gap-2 max-md:[&>div:nth-child(1)]:mt-2.5 max-md:[&>div:nth-child(2)]:my-[18px]"
+            footer={
+                <Cta className="h-[52px] text-base" onClick={close}>
+                    {t('common.done')}
+                </Cta>
+            }
+        >
+            <div className="flex flex-col gap-4">
                 <NameField label={t('shopping.name_label')} value={name} onChange={setName} onEnter={close} maxLength={255} />
                 <ListRows
                     name={name}
@@ -317,7 +330,7 @@ export function EditListSheet({
                         </button>
                     )}
                 </ListRows>
-                <div className="flex flex-wrap items-center gap-x-5">
+                <div className="flex flex-wrap items-center gap-x-4">
                     <button type="button" onClick={() => router.post(route('shopping.lists.duplicate', list.id))} className={`text-primary ${link}`}>
                         <Copy className="size-4" /> {t('shopping.duplicate')}
                     </button>

@@ -45,14 +45,14 @@ export function BottomBar({
     return (
         <>
             <div className="fixed inset-x-0 bottom-0 z-30 md:left-(--sidebar-width)">
-                <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+                <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 pb-[max(2rem,calc(1rem+env(safe-area-inset-bottom)))]">
                     {!shopping && <BoughtToast api={api} />}
-                    <div className="flex items-center gap-3">
-                        <div className="bg-surface-card flex h-14 min-w-0 flex-1 items-center gap-1.5 rounded-full border pr-2 pl-4 shadow-[var(--shadow-fw-md)]">
+                    <div className="flex items-center gap-2.5">
+                        <div className="bg-surface-card flex h-14 min-w-0 flex-1 items-center gap-2 rounded-full border pr-[7px] pl-[17px] shadow-[var(--shadow-fw-md)]">
                             <button
                                 type="button"
                                 onClick={onAdd}
-                                className="text-muted-foreground flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-base"
+                                className="text-muted-foreground flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-base font-medium"
                             >
                                 <Plus className="text-primary size-5 shrink-0" />
                                 <span className="truncate">{t('shopping.add_item_placeholder')}</span>
@@ -63,7 +63,7 @@ export function BottomBar({
                                 aria-label={t(photos ? 'shopping.add_by_photo' : 'shopping.paste_list')}
                                 className={`bg-surface text-primary ${round}`}
                             >
-                                {photos ? <Camera className="size-5" /> : <ClipboardPaste className="size-5" />}
+                                {photos ? <Camera className="size-[18px]" /> : <ClipboardPaste className="size-[18px]" />}
                             </button>
                             <button
                                 type="button"
@@ -71,7 +71,7 @@ export function BottomBar({
                                 aria-label={t('shopping.add_by_voice')}
                                 className={`bg-primary text-accent-strong ${round}`}
                             >
-                                <Mic className="size-5" />
+                                <Mic className="size-[18px]" />
                             </button>
                         </div>
                         {api.items.some((i) => !api.isBought(i)) && (
@@ -81,7 +81,7 @@ export function BottomBar({
                                 aria-label={t('shopping.start_shopping')}
                                 className="bg-accent-strong text-accent-strong-foreground border-accent-strong-foreground flex size-14 shrink-0 items-center justify-center rounded-full border-2 shadow-[var(--shadow-fw-md)]"
                             >
-                                <ShoppingBasket className="size-6" />
+                                <ShoppingBasket className="size-[22px]" />
                             </button>
                         )}
                     </div>

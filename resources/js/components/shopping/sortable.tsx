@@ -41,13 +41,25 @@ export function SortableCard<T extends Row>({
                     ))}
                 </SortableContext>
             </DndContext>
-            <button type="button" onClick={add.onClick} className="flex min-h-14 w-full items-center gap-3 py-2.5 pr-4 pl-12 text-left">
-                <span className="border-border text-primary flex size-9 shrink-0 items-center justify-center rounded-[11px] border">
+            <button
+                type="button"
+                onClick={add.onClick}
+                className={cn('flex w-full items-center gap-3 pr-4 pl-10 text-left', add.sub ? 'py-3' : 'py-2.5')}
+            >
+                {/* The same tile and text sizes as the rows above: 40px for shops, 36px for aisles. */}
+                <span
+                    className={cn(
+                        'border-border text-primary flex shrink-0 items-center justify-center border',
+                        add.sub ? 'size-10 rounded-xl' : 'size-9 rounded-[10px]',
+                    )}
+                >
                     <Plus className="size-[18px]" />
                 </span>
                 <span className="min-w-0">
-                    <span className="text-primary block text-base font-semibold">{add.label}</span>
-                    {add.sub && <span className="text-muted-foreground block text-[13px]">{add.sub}</span>}
+                    <span className={cn('text-primary block font-semibold', add.sub ? 'text-base leading-[19px]' : 'text-[15.5px] leading-[19px]')}>
+                        {add.label}
+                    </span>
+                    {add.sub && <span className="text-muted-foreground mt-[3px] block text-[13px] leading-4 font-medium">{add.sub}</span>}
                 </span>
             </button>
         </div>
@@ -63,7 +75,7 @@ function SortableRow({ row, onMove, children }: { row: Row; onMove: (by: -1 | 1)
             {...listeners}
             style={{ transform: CSS.Translate.toString(transform), transition }}
             className={cn(
-                'bg-surface-card relative flex items-center border-b pl-1 select-none [-webkit-touch-callout:none]',
+                'bg-surface-card after:bg-border relative flex items-center select-none [-webkit-touch-callout:none] after:absolute after:inset-x-0 after:bottom-0 after:h-px',
                 isDragging && 'z-10 shadow-lg',
             )}
         >
@@ -77,9 +89,9 @@ function SortableRow({ row, onMove, children }: { row: Row; onMove: (by: -1 | 1)
                     onMove(e.key === 'ArrowUp' ? -1 : 1);
                 }}
                 aria-label={t('shopping.move_shop', { name: row.name })}
-                className="text-muted-foreground flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg active:cursor-grabbing"
+                className="text-muted-foreground flex h-11 w-10 shrink-0 cursor-grab touch-none items-center rounded-lg pl-2.5 active:cursor-grabbing"
             >
-                <GripVertical className="size-5" />
+                <GripVertical className="size-[18px]" />
             </button>
             {children}
         </div>

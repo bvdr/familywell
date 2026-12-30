@@ -191,7 +191,7 @@
     "no": "Nej",
     "aisles": "Avdelningar",
     "aisles_drag": "Avdelningar · dra för att sortera",
-    "aisles_guessed": "”:set” gissades utifrån namnet. Tryck på en annan uppsättning för att byta; du kan sortera och byta namn senare.",
+    "aisles_guessed": ":set gissades utifrån namnet. Tryck på en annan uppsättning för att byta; du kan sortera och byta namn senare.",
     "already_in_items": ":name finns redan bland dina varor.",
     "left": "kvar",
     "x_of_y_bought": ":bought av :total köpta",

@@ -197,7 +197,7 @@
     "no": "Nu",
     "aisles": "Raioane",
     "aisles_drag": "Raioane · trage pentru a reordona",
-    "aisles_guessed": "„:set” a fost ghicit după nume. Atinge alt set ca să schimbi; poți reordona și redenumi raioanele mai târziu.",
+    "aisles_guessed": ":set a fost ghicit după nume. Atinge alt set ca să schimbi; poți reordona și redenumi raioanele mai târziu.",
     "already_in_items": ":name e deja printre produsele tale.",
     "left": "rămase",
     "x_of_y_bought": ":bought din :total cumpărate",

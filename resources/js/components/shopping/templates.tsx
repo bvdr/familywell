@@ -21,16 +21,21 @@ export function TemplateCards({ templates, value, onPick }: { templates: Templat
                         onClick={() => onPick(tp.key)}
                         aria-pressed={on}
                         className={cn(
-                            'flex min-h-16 items-center gap-3 rounded-2xl border px-3.5 py-3 text-left',
-                            on ? 'bg-sun-soft text-ink border-ink ring-ink ring-1' : 'bg-surface-card text-primary',
+                            'flex items-center gap-3 rounded-2xl text-left',
+                            on ? 'bg-sun-soft text-ink border-ink border-2 px-3 py-2.5' : 'bg-surface-card text-primary border px-[13px] py-[11px]',
                         )}
                     >
                         <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl', on ? 'bg-sun' : 'bg-surface')}>
                             <Icon className="size-5" />
                         </span>
                         <span className="min-w-0 flex-1">
-                            <span className="block text-base font-semibold">{tp.label}</span>
-                            <span className={cn('block text-[13px]', on ? 'text-ink-2' : 'text-muted-foreground')}>
+                            <span className="block text-base leading-[19px] font-semibold">{tp.label}</span>
+                            <span
+                                className={cn(
+                                    'mt-0.5 block text-[12.5px] leading-[15px] font-medium',
+                                    on ? 'text-ink-2/75' : 'text-muted-foreground',
+                                )}
+                            >
                                 {tp.key === 'blank'
                                     ? t('shopping.template_blank_sub')
                                     : tp.names.slice(0, 3).join(', ') + (tp.names.length > 3 ? ` +${tp.names.length - 3}` : '')}
