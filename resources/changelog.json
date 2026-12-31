@@ -1,14 +1,36 @@
 [
     {
-        "version": "1.17",
-        "date": "2026-12-30",
+        "version": "1.18",
+        "date": "2026-12-31",
         "items": [
+            {
+                "module": "shopping",
+                "title": "Say it or snap it",
+                "text": "Tap + in Shopping and start right away: type an item, say it, or take a photo of a list. Say several in one breath and each gets its own row, with how many.",
+                "href": "/m/shopping"
+            },
+            {
+                "module": "shopping",
+                "title": "Your fields up front",
+                "text": "Always set a date or a department? Pin it, and it shows as soon as you add an item. The rest waits under More details.",
+                "href": "/m/shopping/settings/fields"
+            },
             {
                 "module": "tasks",
                 "title": "Tasks without a list",
                 "text": "Add a task with just a name; it starts as yours. Tasks shows what everyone has to do, People shows it per person, and Anyone is for whoever gets to it first. Pick a date and you get a reminder on the day.",
                 "href": "/m/tasks"
-            },
+            }
+        ],
+        "fixes": [
+            "Done tasks move out of the way: they fade below the list and are cleaned up after 7 days, or whenever you choose in Tasks settings",
+            "Dictation in Shopping now starts in the language you use the app in; you can still pick another in Shopping settings"
+        ]
+    },
+    {
+        "version": "1.17",
+        "date": "2026-12-30",
+        "items": [
             {
                 "module": "shopping",
                 "title": "Shopping without a list",
@@ -18,15 +40,20 @@
             {
                 "module": "shopping",
                 "title": "Everything to buy at one shop",
-                "text": "Open a shop to see what to get there from every list, in the order you walk its aisles. Shops find their logo and aisles from the name, and a shop you have twice can be merged into one.",
+                "text": "Open a shop to see what to get there from every list, in the order you walk its aisles. Shops find their logo and aisles from the name, and you can add your own logo.",
                 "href": "/m/shopping/shops"
+            },
+            {
+                "module": "shopping",
+                "title": "Merge shops you have twice",
+                "text": "Kaufland and Kaufland Militari? Open one in Your shops and merge it into the other. Its items move along, the old name still finds the shop, and Undo is right there.",
+                "href": "/m/shopping/settings/shops"
             }
         ],
         "fixes": [
             "Deleting your account works again: it no longer stops with an error when your family has an invitation or join link",
             "Undo after ticking a shopping item puts it back even when you take a few seconds",
-            "Keep screen on in shop mode now really keeps the screen on",
-            "Done tasks move out of the way: they fade below the list and are cleaned up after 7 days, or whenever you choose in Tasks settings"
+            "Keep screen on in shop mode now really keeps the screen on"
         ]
     },
     {
