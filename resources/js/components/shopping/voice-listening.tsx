@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Keyboard, Loader2, Mic, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { IOS } from '@/hooks/use-dictation';
 import { useT } from '@/lib/i18n';
 import { VOICE_LANGS } from '@/lib/shopping';
 
@@ -19,12 +20,8 @@ const BARS = Array.from({ length: 46 }, (_, i) => {
 // Not on iPhone/iPad: there the mic goes to one consumer, and with this stream open speech recognition got no audio at
 // all (seen on a real iPhone, 2026-11-04: the bars moved, no words ever came). iPhone now records instead (list.tsx)
 // and passes its loudness in as `level`.
-// iPadOS reports itself as a Mac, so a Mac with touch counts too.
-export const IOS =
-    typeof navigator !== 'undefined' &&
-    (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 // `level`: the loudness from the page's own recorder (iPhone, see list.tsx), so no second mic stream is opened here.
-function useVoiceLevel(listening: boolean, bars: React.RefObject<(HTMLSpanElement | null)[]>, level?: React.RefObject<number>) {
+export function useVoiceLevel(listening: boolean, bars: React.RefObject<(HTMLSpanElement | null)[]>, level?: React.RefObject<number>) {
     const [live, setLive] = useState(false);
     useEffect(() => {
         if (!listening || !level || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
