@@ -75,25 +75,29 @@ const ICON = (cls) =>
             className: cls,
             'aria-hidden': true,
         },
-        h('path', { d: 'm2 9 3-3 3 3' }),
-        h('path', { d: 'M13 18H7a2 2 0 0 1-2-2V6' }),
-        h('path', { d: 'm22 15-3 3-3-3' }),
-        h('path', { d: 'M11 6h6a2 2 0 0 1 2 2v10' }),
+        // lucide "repeat", as drawn on the task sheet
+        h('path', { d: 'm17 2 4 4-4 4' }),
+        h('path', { d: 'M3 11v-1a4 4 0 0 1 4-4h14' }),
+        h('path', { d: 'm7 22-4-4 4-4' }),
+        h('path', { d: 'M21 13v1a4 4 0 0 1-4 4H3' }),
     );
-const CHEVRON = h(
-    'svg',
-    {
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 2,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
-        className: 'text-muted-foreground size-5 shrink-0',
-        'aria-hidden': true,
-    },
-    h('path', { d: 'm9 18 6-6-6-6' }),
-);
+const chevron = (size) =>
+    h(
+        'svg',
+        {
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 2,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            className: 'text-muted-foreground shrink-0 ' + size,
+            'aria-hidden': true,
+        },
+        h('path', { d: 'm9 18 6-6-6-6' }),
+    );
+const CHEVRON = chevron('size-5');
+const CHEVRON_SMALL = chevron('size-4');
 const CHECK = h(
     'span',
     { className: 'bg-primary text-primary-foreground flex size-6 shrink-0 items-center justify-center rounded-full' },
@@ -298,13 +302,27 @@ function RecurrenceField(props) {
     // variant 'row': one settings row, "Repeat ... Every 3 months >". In the task sheet (it hands over `push`) the row
     // opens the picker in the sheet (T4); elsewhere (the Add sheet's details) the phone's own picker opens on a tap.
     if (props.variant === 'row') {
+        const small = props.compact; // the task sheet's 56px rows with their own dividers (design WN7L9)
+        const quiet = small && current === 'none';
         const body = [
-            ICON('text-primary size-5 shrink-0'),
-            h('span', { key: 'k', className: 'text-primary min-w-0 flex-1 truncate text-[17px]' }, t('recurring_todos.repeat')),
-            h('span', { key: 'v', className: 'text-primary shrink-0 text-base font-semibold' }, rhythmLabel(t, current)),
-            CHEVRON,
+            ICON(small ? 'text-muted-foreground size-[18px] shrink-0' : 'text-primary size-5 shrink-0'),
+            h(
+                'span',
+                { key: 'k', className: 'text-primary min-w-0 flex-1 truncate ' + (small ? 'text-[15px]' : 'text-[17px]') },
+                t('recurring_todos.repeat'),
+            ),
+            h(
+                'span',
+                {
+                    key: 'v',
+                    className:
+                        'shrink-0 ' + (small ? 'text-[15px] ' : 'text-base ') + (quiet ? 'text-muted-foreground' : 'text-primary font-semibold'),
+                },
+                rhythmLabel(t, current),
+            ),
+            small ? CHEVRON_SMALL : CHEVRON,
         ];
-        const cls = 'relative flex min-h-14 w-full items-center gap-3.5 border-b px-4 py-3 text-left last:border-b-0';
+        const cls = 'relative flex min-h-14 w-full items-center px-4 text-left ' + (small ? 'gap-3 py-1.5' : 'gap-3.5 border-b py-3 last:border-b-0');
         if (props.push) {
             return h(
                 'button',

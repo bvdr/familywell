@@ -1,13 +1,14 @@
 import { Link } from '@inertiajs/react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, SlidersHorizontal, type LucideIcon } from 'lucide-react';
-import { type ComponentProps, type ReactNode } from 'react';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 
+import { Input } from '@/components/ui/input';
 import { ResponsiveModal } from '@/components/ui/responsive-modal';
 import { useT } from '@/lib/i18n';
 import { backClick } from '@/lib/nav-origin';
 import { cn } from '@/lib/utils';
 
-// The Shopping look (design-app.pen, node XpODZ), shared by its pages and sheets: the yellow Back pill with round paper
+// The module look (design-app.pen: Shopping XpODZ, Tasks wS3ki), shared by those modules' pages and sheets: the yellow Back pill with round paper
 // buttons beside it, display titles, white cards, and sheets that open ON TOP of each other (New item > List > New list),
 // each with its own title and X, as drawn. Colours are theme tokens, so the family's skin and dark mode still apply.
 
@@ -27,7 +28,7 @@ export const CARD = `bg-surface-card overflow-hidden rounded-[20px] ${EDGE}`;
 const ROUND = 'bg-surface text-primary flex size-[38px] shrink-0 items-center justify-center rounded-full';
 
 /** A page: Back (and its round buttons) pinned at the top, the title, then the content in one column. */
-export function ShoppingPage({
+export function ModulePage({
     back,
     actions,
     lead,
@@ -180,7 +181,7 @@ export function DetailsToggle({ open, onToggle }: { open: boolean; onToggle: () 
             aria-expanded={open}
             className={`text-muted-foreground flex h-[25px] items-center gap-2 self-start px-1 text-sm font-semibold ${HIT}`}
         >
-            <SlidersHorizontal className="size-4" /> {t(open ? 'shopping.fewer_details' : 'shopping.more_details')} <Chevron className="size-4" />
+            <SlidersHorizontal className="size-4" /> {t(open ? 'lists.fewer_details' : 'lists.more_details')} <Chevron className="size-4" />
         </button>
     );
 }
@@ -277,7 +278,7 @@ export function UndoToast({ children, onUndo }: { children: ReactNode; onUndo: (
             </span>
             <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{children}</span>
             <button type="button" onClick={onUndo} className="text-accent-strong min-h-11 px-2.5 text-[15px] font-bold">
-                {t('shopping.undo')}
+                {t('lists.undo')}
             </button>
         </div>
     );
@@ -365,3 +366,211 @@ export function SetRow({
         <div className={cls}>{body}</div>
     );
 }
+
+export function SaveFailed() {
+    const t = useT();
+    return (
+        <p role="alert" className="text-destructive text-sm">
+            {t('lists.save_failed')}
+        </p>
+    );
+}
+
+/** A sheet's one main field: its label above it, big enough that iOS doesn't zoom. */
+export function NameField({
+    label,
+    value,
+    onChange,
+    onEnter,
+    onPaste,
+    inputRef,
+    maxLength,
+    placeholder,
+    actions,
+}: {
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+    onEnter?: () => void;
+    onPaste?: (e: React.ClipboardEvent<HTMLInputElement>) => void;
+    inputRef?: React.RefObject<HTMLInputElement | null>;
+    maxLength?: number;
+    placeholder?: string;
+    actions?: ReactNode; // up to two 36px round buttons inside the field, on the right (New item's camera and mic)
+}) {
+    const id = useId();
+    return (
+        <div className="relative flex flex-col gap-1.5">
+            <label htmlFor={id} className="text-primary self-start text-[13px] leading-4 font-semibold">
+                {label}
+            </label>
+            <Input
+                id={id}
+                placeholder={placeholder}
+                ref={inputRef}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && onEnter?.()}
+                onPaste={onPaste}
+                maxLength={maxLength}
+                autoComplete="off"
+                className={cn(
+                    'bg-surface-card focus-visible:border-primary h-[52px] rounded-[14px] px-[15px] text-[17px] focus-visible:border-2 focus-visible:px-3.5 focus-visible:ring-0 md:text-[17px]',
+                    actions && 'pr-24 focus-visible:pr-24',
+                )}
+            />
+            {actions && <span className="absolute right-2 bottom-2 flex gap-1.5">{actions}</span>}
+        </div>
+    );
+}
+
+/** The label over a card: icon, name, how many are open. */
+export function GroupLabel({ icon: Icon, name, count, muted }: { icon: LucideIcon; name: string; count: number; muted?: boolean }) {
+    return (
+        <h2 className={`${EYEBROW} flex items-center gap-2 px-1`}>
+            <Icon className="size-[15px] shrink-0" /> <span className="min-w-0 truncate">{name}</span>
+            <span className={cn('ml-auto tracking-normal tabular-nums', !muted && 'text-primary')}>{count}</span>
+        </h2>
+    );
+}
+
+/** The page's tabs (Items / Lists / Shops). Switching is client-side, so it's instant and the header never moves. */
+export function ViewTabs<V extends string>({ tabs, view, onPick }: { tabs: { key: V; label: string }[]; view: V; onPick: (v: V) => void }) {
+    if (tabs.length < 2) return null; // a tab joins once there's something in it
+    return (
+        <div role="tablist" className="bg-primary/[0.07] flex h-9 rounded-full p-0.5">
+            {tabs.map((x) => (
+                <button
+                    key={x.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === x.key}
+                    onClick={() => onPick(x.key)}
+                    className={cn(
+                        'text-primary min-w-0 flex-1 truncate rounded-full px-2 text-[13px] font-medium tracking-[-0.1px]',
+                        view === x.key && 'bg-surface-card font-semibold shadow-[0_3px_8px_#1211001f,0_1px_1px_#1211000a]',
+                    )}
+                >
+                    {x.label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+/** The tab a module's page is on: the one the URL names, else the one used last on this device, else its first. */
+export function useView<V extends string>(storageKey: string, initial: V | null, tabs: { key: V; label: string }[]): [V, (v: V) => void] {
+    const [chosen, setChosen] = useState<V | null>(() => {
+        try {
+            return initial ?? (localStorage.getItem(storageKey) as V | null);
+        } catch {
+            return null; // storage blocked (private mode)
+        }
+    });
+    const pick = (v: V) => {
+        setChosen(v);
+        try {
+            localStorage.setItem(storageKey, v);
+        } catch {
+            /* not remembered, still applies for this visit */
+        }
+    };
+    // A tab whose last list or shop is gone falls back to the first.
+    return [tabs.find((x) => x.key === chosen)?.key ?? tabs[0].key, pick];
+}
+
+/** A list's icon on its paper tile. */
+export function IconTile({ icon: Icon, small }: { icon: LucideIcon; small?: boolean }) {
+    return (
+        <span
+            className={cn(
+                'bg-surface text-primary flex shrink-0 items-center justify-center',
+                small ? 'size-8 rounded-[10px]' : 'size-10 rounded-xl',
+            )}
+        >
+            <Icon className={small ? 'size-4' : 'size-5'} />
+        </span>
+    );
+}
+
+/** One list, shop or person: tile, name, "4 of 12 bought", and what's left on the right. */
+export function NavCard({
+    href,
+    tile,
+    name,
+    mark,
+    sub,
+    left,
+    faded,
+}: {
+    href: string;
+    tile: ReactNode;
+    name: string;
+    mark?: ReactNode;
+    sub: string;
+    left: number;
+    faded?: boolean;
+}) {
+    const t = useT();
+    return (
+        <Link href={href} prefetch className={cn(`${CARD} flex items-center gap-3.5 p-4`, faded && 'opacity-55')}>
+            {tile}
+            <span className="min-w-0 flex-1">
+                <span className="text-primary flex items-center gap-1.5 text-[17px] leading-[21px] font-bold">
+                    <span className="truncate">{name}</span> {mark}
+                </span>
+                <span className="text-muted-foreground mt-[3px] block truncate text-[13px] leading-4">{sub}</span>
+            </span>
+            {left > 0 && (
+                <span className="flex shrink-0 flex-col items-end">
+                    <span className="text-primary text-[22px] leading-[27px] font-bold tabular-nums">{left}</span>
+                    <span className="text-muted-foreground/85 text-xs leading-[15px]">{t('lists.left')}</span>
+                </span>
+            )}
+        </Link>
+    );
+}
+
+// Nothing here yet (design S0, T0): a drawing and a handwritten hint whose arrow ends at the tab bar's +. A computer has no
+// + down there, so it gets a button instead.
+export function EmptyHint({ image, hint, button, onAdd }: { image: string; hint: string; button: string; onAdd: () => void }) {
+    return (
+        <div className="flex min-h-[calc(100dvh-16.625rem)] flex-col">
+            <div className="flex-1" />
+            {/* Dark mode: a thin light glow, or the drawing's dark lines disappear into the page. */}
+            <img
+                src={image}
+                alt=""
+                width={1050}
+                height={573}
+                className="mx-auto h-[200px] w-full max-w-[350px] object-contain dark:[filter:drop-shadow(0_0_0.6px_#f7f5ee)_drop-shadow(0_0_0.6px_#f7f5ee)]"
+            />
+            {/* On a phone the hint keeps its distance to the right edge, like the + does, so the arrow always starts at its end. */}
+            <p className="font-hand text-primary mt-3.5 mr-[85px] self-end text-right text-[28px] leading-[35px] font-bold text-balance md:mr-0 md:self-center md:text-center">
+                {hint}
+            </p>
+            <div className="relative flex-1">
+                {/* From the hint down to the +, however tall the screen: the line stretches, the arrowhead doesn't. Sideways phones have no room for it. */}
+                <div
+                    aria-hidden
+                    className="text-primary pointer-events-none absolute -top-6 right-0.5 -bottom-[49px] w-20 md:hidden [@media(max-height:560px)]:hidden"
+                >
+                    <svg viewBox="0 0 80 204" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" {...PEN}>
+                        <path d="M4 12c46-8 74 78 54 192" vectorEffect="non-scaling-stroke" />
+                    </svg>
+                    <svg viewBox="0 188 80 16" className="absolute inset-x-0 bottom-0 h-4 overflow-visible" {...PEN}>
+                        <path d="M52.5 189l5.5 15 10.3-12.3" />
+                    </svg>
+                </div>
+                <button
+                    type="button"
+                    onClick={onAdd}
+                    className="bg-primary text-primary-foreground mx-auto mt-5 hidden h-14 items-center gap-2.5 rounded-full px-7 text-[17px] font-bold md:flex"
+                >
+                    <Plus className="size-5" /> {button}
+                </button>
+            </div>
+        </div>
+    );
+}
+const PEN = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;

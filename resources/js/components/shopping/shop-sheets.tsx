@@ -2,48 +2,12 @@ import { router } from '@inertiajs/react';
 import { LayoutList, MapPin, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { IconBrowser } from '@/components/list-picker';
+import { iconName, IconSheet } from '@/components/list-sheets';
+import { AddRow, Cta, DetailsToggle, NameField, PickRow, SaveFailed, Sheet, SheetCard, SheetRow } from '@/components/module-ui';
 import { ShopLogo } from '@/components/shopping/shop-logo';
 import { TemplateCards } from '@/components/shopping/templates';
-import { AddRow, Cta, DetailsToggle, PickRow, Sheet, SheetCard, SheetRow } from '@/components/shopping/ui';
-import { Input } from '@/components/ui/input';
-import { useT, type TFn } from '@/lib/i18n';
+import { useT } from '@/lib/i18n';
 import { callJson, listIcon, type Catalog, type Shop } from '@/lib/shopping';
-
-/** The icon's name in a row ("Cart"), for the ones lists and shops mostly have; the row's own icon shows any other. */
-const NAMED = ['cart', 'basket', 'store', 'shop', 'tent', 'campfire', 'pill', 'utensils', 'gift', 'party', 'home', 'tools'];
-export const iconName = (t: TFn, icon: string) => (NAMED.includes(icon) ? t(`shopping.icon_name_${icon}`) : t('shopping.change'));
-
-/** Every icon, by word or category; one tap picks it. */
-export function IconSheet({
-    open,
-    onClose,
-    name,
-    value,
-    onPick,
-}: {
-    open: boolean;
-    onClose: () => void;
-    name: string;
-    value: string;
-    onPick: (k: string) => void;
-}) {
-    const t = useT();
-    return (
-        <Sheet open={open} onOpenChange={(o) => !o && onClose()} title={t('shopping.icon')}>
-            <div className="pb-4">
-                <IconBrowser
-                    name={name}
-                    value={value}
-                    onPick={(k) => {
-                        onPick(k);
-                        onClose();
-                    }}
-                />
-            </div>
-        </Sheet>
-    );
-}
 
 // Where to buy: any shop, one the family has, or a new one, which is the only way the first shop gets made. Past 8 shops
 // a search box joins and the shops run A to Z in a card of their own. Also picks a default shop (`none`: "None").
@@ -134,7 +98,7 @@ export function ShopPicker({
                                 <button
                                     type="button"
                                     onClick={() => setQ('')}
-                                    aria-label={t('shopping.clear')}
+                                    aria-label={t('lists.clear')}
                                     className="bg-surface text-primary flex size-[26px] shrink-0 items-center justify-center rounded-full"
                                 >
                                     <X className="size-[13px]" />
@@ -263,7 +227,7 @@ export function NewShopSheet({
                     <DetailsToggle open={details} onToggle={() => setDetails(!details)} />
                     {details && (
                         <SheetCard>
-                            <SheetRow icon={Icon} label={t('shopping.icon')} value={iconName(t, icon)} onClick={() => setSub('icon')} />
+                            <SheetRow icon={Icon} label={t('lists.icon')} value={iconName(t, icon)} onClick={() => setSub('icon')} />
                             <SheetRow
                                 icon={LayoutList}
                                 label={t('shopping.aisles')}
@@ -301,49 +265,5 @@ export function NewShopSheet({
                 </div>
             </Sheet>
         </>
-    );
-}
-
-export function SaveFailed() {
-    const t = useT();
-    return (
-        <p role="alert" className="text-destructive text-sm">
-            {t('shopping.save_failed')}
-        </p>
-    );
-}
-
-/** A sheet's one main field: its label above it, big enough that iOS doesn't zoom. */
-export function NameField({
-    label,
-    value,
-    onChange,
-    onEnter,
-    onPaste,
-    inputRef,
-    maxLength,
-}: {
-    label: string;
-    value: string;
-    onChange: (v: string) => void;
-    onEnter?: () => void;
-    onPaste?: (e: React.ClipboardEvent<HTMLInputElement>) => void;
-    inputRef?: React.RefObject<HTMLInputElement | null>;
-    maxLength?: number;
-}) {
-    return (
-        <label className="flex flex-col gap-1.5">
-            <span className="text-primary text-[13px] leading-4 font-semibold">{label}</span>
-            <Input
-                ref={inputRef}
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && onEnter?.()}
-                onPaste={onPaste}
-                maxLength={maxLength}
-                autoComplete="off"
-                className="bg-surface-card focus-visible:border-primary h-[52px] rounded-[14px] px-[15px] text-[17px] focus-visible:border-2 focus-visible:px-3.5 focus-visible:ring-0 md:text-[17px]"
-            />
-        </label>
     );
 }

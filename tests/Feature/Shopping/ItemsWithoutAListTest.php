@@ -166,4 +166,6 @@ it('creates a list and a shop as JSON for the item sheet, and parses a paste for
     $this->postJson('/m/shopping/items/paste', ['text' => "milk\neggs"])->assertOk()->assertJsonCount(2, 'items');
     $this->post('/m/shopping/items/bulk', ['items' => [['name' => 'Milk'], ['name' => 'Eggs']], 'store' => 'Corner'])->assertRedirect();
     expect(ShoppingItem::where('store', 'Corner')->whereNull('shopping_list_id')->count())->toBe(2);
+    // Newest first on Items: what was said first is on top.
+    $this->get('/m/shopping')->assertInertia(fn ($p) => $p->where('items.0.name', 'Milk')->where('items.1.name', 'Eggs'));
 });

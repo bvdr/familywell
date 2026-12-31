@@ -556,6 +556,28 @@ class DemoSeeder extends Seeder
                 }
             }
         }
+        $this->tasksOffLists();
+    }
+
+    /** What the Tasks page shows beyond the family's lists: tasks on no list, one nobody has taken, a private list, an archive. */
+    private function tasksOffLists(): void
+    {
+        $sarah = $this->u['Sarah'];
+        $day = fn (?int $offset) => $offset === null ? null : $this->today->copy()->addDays($offset);
+        foreach ([['Renew the library cards', 'Sarah', 0], ['Call the insurance about the hail damage', 'David', 3], ['Water the plants', null, null], ['Take the bottles back', null, null]] as $i => [$title, $who, $due]) {
+            Task::create(['standalone' => true, 'title' => $this->t($title), 'assigned_to' => $who ? $this->u[$who]->id : null, 'due_date' => $day($due), 'position' => $i, 'created_by' => $sarah->id]);
+        }
+        foreach ([['Camping trip', 'tent', 33, ['Pack the tent', 'Book the campsite']], ['Halloween', 'party', 60, ['Carve the pumpkins']]] as [$name, $icon, $daysAgo, $tasks]) {
+            $list = TaskList::create(['name' => $this->t($name), 'icon' => $icon, 'created_by' => $sarah->id]);
+            foreach ($tasks as $i => $title) {
+                Task::create(['task_list_id' => $list->id, 'title' => $this->t($title), 'done' => true, 'position' => $i, 'created_by' => $sarah->id]);
+            }
+            $list->forceFill(['archived_at' => now()->startOfDay()->subDays($daysAgo)])->save();
+        }
+        $private = TaskList::create(['name' => $this->t("David's surprise party"), 'icon' => 'gift', 'position' => 3, 'created_by' => $sarah->id]);
+        $private->shares()->firstOrCreate(['user_id' => $sarah->id], ['role' => 'owner']);
+        $private->setVisibility('private');
+        Task::create(['task_list_id' => $private->id, 'title' => $this->t('Order the cake'), 'assigned_to' => $sarah->id, 'due_date' => $day(8), 'position' => 0, 'created_by' => $sarah->id]);
     }
 
     // The starred to-dos (English titles from tasks() above), at most 3 open per person like the app allows.

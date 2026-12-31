@@ -41,7 +41,7 @@ class Search extends Tool
         $userId = $this->user()->id;
 
         $query = Task::query()->with(['assignee', 'list'])
-            ->whereHas('list', fn ($l) => $l->visibleTo($userId)) // list-tasks in lists this person can see
+            ->visibleTo($userId) // on a list they can see, or on none
             ->when($q !== '', fn ($b) => $b->where(fn ($w) => $w->whereLike('title', "%{$q}%")->orWhereLike('note', "%{$q}%")))
             ->when($request->get('assigned_to'), fn ($b, $id) => $b->where('assigned_to', $id))
             ->when($request->get('due_before'), fn ($b, $d) => $b->whereNotNull('due_date')->whereDate('due_date', '<=', $d))

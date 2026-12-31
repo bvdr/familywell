@@ -89,9 +89,11 @@ export function getProjection(items: FlatTask[], activeId: number, overId: numbe
         if (depth === 0 || !prev) return null;
         if (depth === prev.depth) return prev.parentId;
         if (depth > prev.depth) return prev.id;
-        return newItems
-            .slice(0, overIndex)
-            .reverse()
-            .find((i) => i.depth === depth)?.parentId ?? null;
+        return (
+            newItems
+                .slice(0, overIndex)
+                .reverse()
+                .find((i) => i.depth === depth)?.parentId ?? null
+        );
     }
 }

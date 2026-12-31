@@ -7,6 +7,7 @@ use App\Support\Modules\ModuleRegistry;
 use App\Support\Tenancy\CurrentFamily;
 use App\Support\Tenancy\FamilyClock;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 use Modules\RecurringTodos\Console\ResetDueRecurringTodos;
@@ -39,11 +40,22 @@ class RecurringTodosServiceProvider extends ServiceProvider
         });
 
         // DATA — expose the interval (or null) on each task payload so the editor + row can render it.
+        // A page about to list many tasks says so first (`task.serializing`): their rules in one query, not one each.
+        $hooks->listen('task.serializing', function (array $ids) {
+            if ($this->enabledHere()) {
+                request()->attributes->set('recurring_todos.rules', RecurringRule::whereIn('task_id', $ids)->get(['task_id', 'interval', 'count_from'])->keyBy('task_id')->all()
+                    + array_fill_keys($ids, null));
+            }
+        });
+        // A repeating task that's done waits for its next date: auto-clean must not throw it (and the repeat) away.
+        // Runs in the scheduler with no active family, so no enabledHere(): a rule only exists where someone set one.
+        $hooks->listen('task.clean', fn (Builder $query) => $query->whereNotIn('tasks_tasks.id', RecurringRule::query()->select('task_id')));
         $hooks->listen('task.serialize', function (array $payload, Task $task) {
             if (! $this->enabledHere()) {
                 return $payload;
             }
-            $rule = RecurringRule::where('task_id', $task->id)->first(['interval', 'count_from']);
+            $rules = request()->attributes->get('recurring_todos.rules', []);
+            $rule = array_key_exists($task->id, $rules) ? $rules[$task->id] : RecurringRule::where('task_id', $task->id)->first(['interval', 'count_from']);
             $payload['recurrence'] = $rule?->interval;
             $payload['recurrence_from'] = $rule?->count_from ?? 'due';
 

@@ -8,17 +8,17 @@ use App\Support\Trash\Trash;
 use App\Support\Trash\TrashSource;
 use Illuminate\Support\Collection;
 
-// Tasks trash: deleted lists the person can see, and deleted tasks whose list (live or trashed) they can
-// see. Restoring a task brings back its trashed list/parent first (CascadesTrash).
+// Tasks trash: deleted lists the person can see, and deleted tasks they could
+// see: on a list (live or trashed) they can see, or on none. Restoring a task brings back its trashed list/parent first (CascadesTrash).
 class TasksTrash implements TrashSource
 {
     public static function list(User $user): Collection
     {
         $lists = TaskList::onlyTrashed()->visibleTo($user->id)->get()
             ->map(fn (TaskList $l) => Trash::row($l, 'list', $l->name));
-        $tasks = Task::onlyTrashed()->whereHas('list', fn ($q) => $q->withTrashed()->visibleTo($user->id))
+        $tasks = Task::onlyTrashed()->where(fn ($t) => $t->where('standalone', true)->orWhereHas('list', fn ($q) => $q->withTrashed()->visibleTo($user->id)))
             ->with(['list' => fn ($q) => $q->withTrashed()])->get()
-            ->map(fn (Task $t) => Trash::row($t, 'task', $t->title, $t->list->name));
+            ->map(fn (Task $t) => Trash::row($t, 'task', $t->title, $t->list?->name));
 
         return $lists->concat($tasks);
     }
@@ -30,12 +30,13 @@ class TasksTrash implements TrashSource
             'task' => Task::onlyTrashed()->with(['list' => fn ($q) => $q->withTrashed()])->find($id),
             default => null,
         };
-        $list = $model instanceof Task ? $model->list : $model;
-        if (! $model || ! $list || ! app(ShareAccess::class)->canEdit($user, $list)) {
+        // Task::editableBy covers a list's task (its list loaded above, trashed or not) and one on no list.
+        $allowed = $model instanceof Task ? $model->editableBy($user) : ($model && app(ShareAccess::class)->canEdit($user, $model));
+        if (! $allowed) {
             return null;
         }
         $model->restore();
 
-        return "/m/tasks/lists/{$list->id}";
+        return $model instanceof Task ? $model->path() : "/m/tasks/lists/{$model->id}";
     }
 }

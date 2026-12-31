@@ -131,3 +131,18 @@ it('leaves archived lists alone and cleans items on no list by the family settin
     $this->artisan('shopping:clean-bought')->assertSuccessful();
     expect($kept->fresh()->trashed())->toBeFalse()->and($gone->fresh()->trashed())->toBeTrue();
 });
+
+it('pins the fields New item shows up front', function () {
+    shoppingSettingsUser();
+    $this->get('/m/shopping')->assertInertia(fn ($p) => $p->where('catalog.pinned', ['quantity', 'store', 'list']));
+
+    $this->patch('/m/shopping/settings', ['pinned_fields' => ['quantity', 'store', 'list', 'due']])->assertSessionHasNoErrors();
+    $this->get('/m/shopping/settings/fields')->assertInertia(fn ($p) => $p->component('shopping/pinned-fields')->where('pinned', ['quantity', 'store', 'list', 'due']));
+    $this->get('/m/shopping/settings')->assertInertia(fn ($p) => $p->where('pinned', 4));
+
+    // Nothing pinned is a choice (only the name), not "back to the default".
+    $this->patch('/m/shopping/settings', ['pinned_fields' => []])->assertSessionHasNoErrors();
+    expect(ShoppingSetting::current()->pinnedFields())->toBe([]);
+
+    $this->patch('/m/shopping/settings', ['pinned_fields' => ['price']])->assertSessionHasErrors('pinned_fields.0');
+});

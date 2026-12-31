@@ -246,6 +246,7 @@
         "page_todo": "Ajouter une tâche",
         "page_maintenance": "Ajouter un entretien",
         "page_shopping_item": "Ajouter un article à acheter",
+        "page_task": "Ajouter une tâche",
         "page_project_item": "Ajouter au projet"
     }
 }

@@ -274,6 +274,7 @@ class ShoppingServiceProvider extends ServiceProvider
                 Route::get('/', [ShoppingController::class, 'index'])->name('index');
                 Route::get('/settings', [ShoppingController::class, 'settings'])->name('settings');
                 Route::patch('/settings', [ShoppingController::class, 'updateSettings'])->name('settings.update');
+                Route::get('/settings/fields', [ShoppingController::class, 'pinnedFields'])->name('settings.fields');
                 Route::get('/settings/shops', [ShoppingController::class, 'yourShops'])->name('settings.shops');
                 Route::post('/shops/reorder', [ShoppingController::class, 'reorderShops'])->name('shops.reorder');
 

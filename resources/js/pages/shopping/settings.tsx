@@ -1,9 +1,9 @@
 import { Head } from '@inertiajs/react';
-import { Archive, ArrowDownUp, Copy, EyeOff, MapPin, Mic, Sparkles, Store, Sun, Timer, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowDownUp, Copy, EyeOff, MapPin, Mic, Pin, Sparkles, Store, Sun, Timer, Trash2, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { ChoiceSheet, ModulePage, SetGroup, SetRow } from '@/components/module-ui';
 import { SettingsSwitch } from '@/components/settings-ui';
-import { ChoiceSheet, SetGroup, SetRow, ShoppingPage } from '@/components/shopping/ui';
 import AppLayout from '@/layouts/app-layout';
 import { useT } from '@/lib/i18n';
 import { save } from '@/lib/save';
@@ -28,11 +28,13 @@ export default function ShoppingSettings({
     shops,
     archived,
     aiEnabled,
+    pinned,
 }: {
     settings: Settings;
     shops: string[];
     archived: number;
     aiEnabled: boolean;
+    pinned: number; // how many fields New item shows up front
 }) {
     const t = useT();
     const [s, setS] = useState(settings);
@@ -44,8 +46,8 @@ export default function ShoppingSettings({
         setS((v) => ({ ...v, ...patch }));
         void save('patch', route('shopping.settings.update'), patch);
     };
-    const sorts: Record<Sort, string> = { aisle: t('shopping.sort_aisle'), az: t('shopping.sort_az'), added: t('shopping.sort_added') };
-    const days = (n: number) => t('shopping.n_days', { count: n });
+    const sorts: Record<Sort, string> = { aisle: t('shopping.sort_aisle'), az: t('lists.sort_az'), added: t('lists.sort_added') };
+    const days = (n: number) => t('lists.n_days', { count: n });
     const toggle = (icon: LucideIcon, key: Switch, title: string, sub?: string) => (
         <SetRow icon={icon} label={title} sub={sub}>
             <SettingsSwitch small on={s[key]} onToggle={() => set({ [key]: !s[key] })} label={title} />
@@ -62,25 +64,29 @@ export default function ShoppingSettings({
             ]}
         >
             <Head title={t('shopping.shopping_settings')} />
-            <ShoppingPage className="gap-[22px]" back="/m/shopping" title={t('shopping.shopping_settings')}>
+            <ModulePage className="gap-[22px]" back="/m/shopping" title={t('shopping.shopping_settings')}>
                 <SetGroup label={t('shopping.s_shops')}>
                     <SetRow icon={Store} label={t('shopping.your_shops')} value={String(shops.length)} href="/m/shopping/settings/shops" />
                 </SetGroup>
 
-                <SetGroup label={t('shopping.s_new_lists')}>
+                <SetGroup label={t('shopping.s_new_item')}>
+                    <SetRow icon={Pin} label={t('shopping.pinned_fields')} value={String(pinned)} href="/m/shopping/settings/fields" />
+                </SetGroup>
+
+                <SetGroup label={t('lists.s_new_lists')}>
                     <SetRow
                         icon={MapPin}
                         label={t('shopping.default_shop')}
-                        value={s.default_shop ?? t('shopping.none')}
+                        value={s.default_shop ?? t('lists.none')}
                         onClick={() => setPick('shop')}
                     />
                     <SetRow icon={ArrowDownUp} label={t('shopping.sort_items')} value={sorts[s.sort]} onClick={() => setPick('sort')} />
                 </SetGroup>
 
-                <SetGroup label={t('shopping.s_helpers')}>
+                <SetGroup label={t('lists.s_helpers')}>
                     {/* Only where the AI is set up: without it there is nothing to switch. */}
                     {aiEnabled && toggle(Sparkles, 'ai_sort', t('shopping.ai_sort'))}
-                    {toggle(Copy, 'warn_duplicates', t('shopping.warn_duplicates'))}
+                    {toggle(Copy, 'warn_duplicates', t('lists.warn_duplicates'))}
                     {toggle(Sun, 'keep_awake', t('shopping.keep_awake'))}
                     <SetRow
                         icon={Mic}
@@ -98,27 +104,22 @@ export default function ShoppingSettings({
                     {toggle(EyeOff, 'hide_bought', t('shopping.hide_bought'), t('shopping.hide_bought_sub'))}
                     {toggle(Sparkles, 'auto_clean', t('shopping.auto_clean'), t('shopping.auto_clean_sub'))}
                     {s.auto_clean && (
-                        <SetRow icon={Timer} label={t('shopping.clean_after')} value={days(s.clean_after_days)} onClick={() => setPick('days')} />
+                        <SetRow icon={Timer} label={t('lists.clean_after')} value={days(s.clean_after_days)} onClick={() => setPick('days')} />
                     )}
-                    <SetRow
-                        icon={Trash2}
-                        label={t('shopping.recently_deleted')}
-                        value={t('shopping.kept_30_days')}
-                        href="/settings/recently-deleted"
-                    />
+                    <SetRow icon={Trash2} label={t('lists.recently_deleted')} value={t('lists.kept_30_days')} href="/settings/recently-deleted" />
                 </SetGroup>
 
-                <SetGroup label={t('shopping.s_archive')}>
-                    <SetRow icon={Archive} label={t('shopping.archived_lists')} value={String(archived)} href="/m/shopping/archived" />
+                <SetGroup label={t('lists.s_archive')}>
+                    <SetRow icon={Archive} label={t('lists.archived_lists')} value={String(archived)} href="/m/shopping/archived" />
                 </SetGroup>
-            </ShoppingPage>
+            </ModulePage>
 
             <ChoiceSheet
                 open={pick === 'shop'}
                 onClose={close}
                 title={t('shopping.default_shop')}
                 value={s.default_shop}
-                options={[{ value: null as string | null, label: t('shopping.none') }, ...shops.map((n) => ({ value: n, label: n }))]}
+                options={[{ value: null as string | null, label: t('lists.none') }, ...shops.map((n) => ({ value: n, label: n }))]}
                 onPick={(default_shop) => set({ default_shop })}
             />
             <ChoiceSheet
@@ -132,7 +133,7 @@ export default function ShoppingSettings({
             <ChoiceSheet
                 open={pick === 'days'}
                 onClose={close}
-                title={t('shopping.clean_after')}
+                title={t('lists.clean_after')}
                 value={s.clean_after_days}
                 options={[1, 3, 7, 14, 30].map((n) => ({ value: n, label: days(n) }))}
                 onPick={(clean_after_days) => set({ clean_after_days })}

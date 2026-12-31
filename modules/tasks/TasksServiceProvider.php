@@ -21,6 +21,7 @@ use App\Support\Tenancy\CurrentFamily;
 use App\Support\Tenancy\FamilyClock;
 use App\Support\Translations;
 use App\Support\Trash\Trash;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\ServiceProvider;
@@ -33,8 +34,8 @@ class TasksServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // "Just say it" in the Add sheet (AddKinds): a to-do, or a whole new to-do list. A to-do goes to the list on
-        // screen, else the list this person added to last, else their first list (else a new one named like the
-        // module); the card names that list up front (target) so it's clear where it lands.
+        // screen, else wherever this person added last (a list, or no list), else their first list, else no list; the card
+        // names that list up front (target) so it's clear where it lands.
         // The lists this person can add to, in their order: what the reader may pick for `list`.
         $lists = fn (User $user) => TaskList::editableBy($user->id)->whereNull('archived_at')->orderBy('position');
         $pickList = function (User $user, AddContext $ctx, array $v = []) use ($lists): ?TaskList {
@@ -51,12 +52,18 @@ class TasksServiceProvider extends ServiceProvider
             }
             // A list the person named, or the heading of a photographed list ("Oana"): that existing list first.
             $named = filled($v['list'] ?? null) ? $lists($user)->whereRaw('lower(name) = ?', [mb_strtolower(trim((string) $v['list']))])->first() : null;
-            $lastList = Task::where('created_by', $user->id)->whereNotNull('task_list_id')->latest('id')->value('task_list_id');
+            $here = $named ?? ($ctx->module === 'tasks' && $ctx->entityId ? TaskData::list($user, $ctx->entityId, true) : null);
+            if ($here) {
+                return $here;
+            }
+            $last = Task::where('created_by', $user->id)->where(fn ($q) => $q->where('standalone', true)->orWhereNotNull('task_list_id'))
+                ->latest('id')->first(['id', 'task_list_id']);
+            if ($last && $last->task_list_id === null) {
+                return null; // someone who doesn't use lists keeps getting plain tasks
+            }
+            $lastList = $last ? TaskData::list($user, $last->task_list_id, true) : null;
 
-            return $named
-                ?? ($ctx->module === 'tasks' && $ctx->entityId ? TaskData::list($user, $ctx->entityId, true) : null)
-                ?? ($lastList ? TaskData::list($user, $lastList, true) : null)
-                ?? $lists($user)->first();
+            return $lastList && ! $lastList->archived_at ? $lastList : $lists($user)->first();
         };
         AddKinds::register('todo', 'tasks', [
             'fields' => [
@@ -81,13 +88,13 @@ class TasksServiceProvider extends ServiceProvider
                     'ext.*' => ['nullable', fn ($attr, $value, $fail) => is_scalar($value) || $fail("{$attr} must be a single value.")],
                 ]);
                 $new = self::newListSpec($v);
-                $list = ($new ? TaskList::createFor($user, $new, $new['visibility'] ?? null) : $pickList($user, $ctx, $v))
-                    ?? TaskList::createFor($user, ['name' => Translations::get('nav.tasks')]);
+                // Null: straight into Tasks, no list needed.
+                $list = $new ? TaskList::createFor($user, $new, $new['visibility'] ?? null) : $pickList($user, $ctx, $v);
                 // The add-ons' values ({important: true, recurrence: 'weekly'}) go to task.saved as the request, exactly as
                 // the Classic editor's onPatch sends them; each add-on validates its own (a 4th star is refused there).
                 $task = TaskData::addTask($user, $list, array_diff_key($data, ['ext' => 1]) + ['assigned_to' => $ctx->memberId($v['who'] ?? null)], $data['ext']);
 
-                return ['title' => $task->title, 'url' => "/m/tasks/lists/{$list->id}"];
+                return ['title' => $task->title, 'url' => $task->path()];
             },
         ]);
         AddKinds::register('task_list', 'tasks', [
@@ -106,12 +113,19 @@ class TasksServiceProvider extends ServiceProvider
 
         // "Your modules" tile: open tasks due today (or overdue) on the lists this person can see.
         DashboardSummaries::register('tasks', fn (int $userId) => ['key' => 'dashboard.sum_tasks', 'params' => [
-            'count' => Task::where('done', false)->whereDate('due_date', '<=', FamilyClock::today())->whereHas('list', fn ($q) => $q->visibleTo($userId))->count(),
+            'count' => Task::where('done', false)->whereDate('due_date', '<=', FamilyClock::today())->visibleTo($userId)->active()->count(),
         ]]);
         // Adding a Task counts as using this module (paywall timing + the admin's progress bar).
         Engagement::track('tasks', Task::class);
-        // Classic add's sub line ("last: bananas"): this person's newest to-do they can still see, through its list's sharing (a project's to-dos have no list: left out).
-        AddKinds::last('tasks', fn (User $u) => Task::where('created_by', $u->id)->whereHas('list', fn ($q) => $q->visibleTo($u->id))->latest('id')->value('title'));
+        // Classic add's sub line ("last: bananas"): this person's newest to-do they can still see, through its list's sharing (a project's to-dos are left out).
+        AddKinds::last('tasks', fn (User $u) => Task::where('created_by', $u->id)->visibleTo($u->id)->latest('id')->value('title'));
+
+        // Clean-up of done tasks (nightly) and the morning's "due today" push (hourly: each family at its own 08:00).
+        $this->commands([CleanDoneTasks::class, RemindDueTasks::class]);
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command('tasks:clean-done')->dailyAt('04:15')->withoutOverlapping();
+            $schedule->command('tasks:remind')->hourly()->withoutOverlapping();
+        });
 
         // Reversible delete: trashed rows are purged after the retention window (trash:purge).
         // What this module shows in Settings > Recently deleted and its MCP trash tools.
@@ -165,8 +179,8 @@ class TasksServiceProvider extends ServiceProvider
                 ])->values()->all();
         });
 
-        // Today / This Week: open, dated tasks living in a to-do list (project tasks come from the
-        // projects provider), due through the end of this week, in a list the user can see.
+        // Today / This Week: open, dated tasks due through the end of this week that the user can see (project tasks
+        // come from the projects provider), archived lists out.
         DashboardAgenda::register('tasks', function () {
             $userId = auth()->id();
             $familyId = CurrentFamily::id();
@@ -177,17 +191,16 @@ class TasksServiceProvider extends ServiceProvider
             $weekEnd = DashboardAgenda::until();
 
             return Task::query()
-                ->whereNotNull('task_list_id')
+                ->visibleTo($userId)->active()
                 ->whereNotNull('due_date')
                 ->where('done', false)
                 ->whereDate('due_date', '<=', $weekEnd)
-                ->with(['list.shareSetting', 'list.shares', 'assignee'])
+                ->with(['list', 'assignee'])
                 ->get()
-                ->filter(fn (Task $t) => $t->list && ($t->list->visibility() === 'family' || $t->list->shares->contains('user_id', $userId)))
                 ->map(fn (Task $t) => [
                     'title' => $t->title,
-                    'subtitle' => $t->list->name,
-                    'href' => "/m/tasks/lists/{$t->task_list_id}",
+                    'subtitle' => $t->list?->name ?? Translations::get('nav.tasks'),
+                    'href' => $t->path(),
                     'icon' => 'list-checks',
                     'dueDate' => $t->due_date->toDateString(),
                     'toggleUrl' => "/m/tasks/tasks/{$t->id}", 'toggleBody' => ['done' => true], // the dashboard tick sends this: set done, never flip
@@ -197,7 +210,7 @@ class TasksServiceProvider extends ServiceProvider
                 ])->values()->all();
         });
 
-        // Home's "Anytime" row: open to-dos with no date (top-level only, in a live list the viewer can see), so
+        // Home's "Anytime" row: open to-dos with no date (top-level only, not in an archived list, ones the viewer can see), so
         // they still get a glance without crowding Today. Newest first; the row names the first three.
         DashboardWidgets::register('tasks', function () {
             $userId = auth()->id();
@@ -206,7 +219,7 @@ class TasksServiceProvider extends ServiceProvider
                 return null;
             }
             $open = Task::query()->whereNull('due_date')->whereNull('parent_id')->where('done', false)
-                ->whereHas('list', fn ($q) => $q->visibleTo($userId)->whereNull('archived_at'))
+                ->visibleTo($userId)->active()
                 // Minus the to-dos another Home section already shows (DashboardData's `dashboard.lifted`).
                 ->whereNotIn('id', app(Hooks::class)->filter('dashboard.lifted', [])['task'] ?? []);
             $count = (clone $open)->count();
@@ -214,21 +227,20 @@ class TasksServiceProvider extends ServiceProvider
             return $count === 0 ? null : ['undated' => $count, 'titles' => $open->latest('id')->limit(3)->pluck('title')->all()];
         });
 
-        // Calendar: list tasks with a due date in the range, done ones too (struck through on the calendar).
+        // Calendar: tasks with a due date in the range, done ones too (struck through on the calendar).
         // Visibility = the list's sharing, same rule as the dashboard agenda above.
         CalendarSources::register('tasks', function (string $from, string $to, int $userId) {
             if (! app(ModuleRegistry::class)->isEnabled('tasks', (int) CurrentFamily::id())) {
                 return [];
             }
 
-            return Task::query()->whereNotNull('task_list_id')
+            return Task::query()->visibleTo($userId)
                 ->whereDate('due_date', '>=', $from)->whereDate('due_date', '<=', $to)
-                ->with(['list.shareSetting', 'list.shares', 'assignee'])->get()
-                ->filter(fn (Task $t) => $t->list && ($t->list->visibility() === 'family' || $t->list->shares->contains('user_id', $userId)))
+                ->with(['list', 'assignee'])->get()
                 ->map(fn (Task $t) => CalendarSources::item('task', $t->id, $t->title, $t->due_date->toDateString(),
-                    href: "/m/tasks/lists/{$t->task_list_id}", icon: 'list-checks', color: $t->list->color,
+                    href: $t->path(), icon: 'list-checks', color: $t->list?->color,
                     people: $t->assignee ? [['type' => 'user', 'id' => $t->assignee->id, 'name' => $t->assignee->name]] : [], done: $t->done,
-                    sub: $t->list->name))
+                    sub: $t->list?->name))
                 ->values()->all();
         });
 
@@ -236,7 +248,7 @@ class TasksServiceProvider extends ServiceProvider
         SearchSources::register('tasks', function (string $q, int $userId) {
             $rows = [];
             $tasks = SearchSources::ilike(
-                Task::query()->with('list')->whereHas('list', fn ($l) => $l->visibleTo($userId)),
+                Task::query()->with('list')->visibleTo($userId),
                 ['title', 'note'], $q
             )->orderByDesc('id')->limit(20)->get();
             foreach ($tasks as $task) {
@@ -246,7 +258,7 @@ class TasksServiceProvider extends ServiceProvider
                         $task->list?->name,
                         $task->done ? Translations::get('common.done') : ($task->due_date ? SearchSources::formatDate($task->due_date) : null),
                     ]))),
-                    'href' => "/m/tasks/lists/{$task->task_list_id}", 'icon' => 'list-checks',
+                    'href' => $task->path(), 'icon' => 'list-checks',
                 ];
             }
             $lists = SearchSources::ilike(TaskList::query()->visibleTo($userId)->whereNull('archived_at'), ['name'], $q)
@@ -266,6 +278,14 @@ class TasksServiceProvider extends ServiceProvider
             ->name('tasks.')
             ->group(function () {
                 Route::get('/', [TasksController::class, 'index'])->name('index');
+                Route::get('/lists', [TasksController::class, 'listsIndex'])->name('lists.index');
+                Route::get('/people', [TasksController::class, 'peopleIndex'])->name('people.index');
+                Route::get('/people/{person}', [TasksController::class, 'person'])->name('people.show');
+                Route::get('/archived', [TasksController::class, 'archivedLists'])->name('archived');
+                Route::get('/settings', [TasksController::class, 'settings'])->name('settings');
+                Route::patch('/settings', [TasksController::class, 'updateSettings'])->name('settings.update');
+                Route::get('/suggest-list', [TasksController::class, 'suggestList'])->middleware('throttle:60,1')->name('suggest-list');
+                Route::post('/tasks', [TasksController::class, 'addTask'])->name('tasks.add');
                 Route::post('/lists', [TasksController::class, 'storeList'])->name('lists.store');
                 Route::get('/lists/{list}', [TasksController::class, 'show'])->name('show');
                 Route::patch('/lists/{list}', [TasksController::class, 'updateList'])->name('lists.update');
@@ -275,7 +295,6 @@ class TasksServiceProvider extends ServiceProvider
                 Route::post('/lists/{list}/tasks', [TasksController::class, 'storeTask'])->name('tasks.store');
                 Route::post('/lists/{list}/tasks/reorder', [TasksController::class, 'reorderTasks'])->name('tasks.reorder');
                 Route::patch('/tasks/{task}', [TasksController::class, 'updateTask'])->name('tasks.update');
-                Route::get('/tasks/{task}/lists', [TasksController::class, 'taskLists'])->name('tasks.lists');
                 Route::delete('/tasks/{task}', [TasksController::class, 'destroyTask'])->name('tasks.destroy');
             });
     }

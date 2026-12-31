@@ -10,7 +10,8 @@ import { useEffect, useRef } from 'react';
 // "Everything else" (the user, 2026-11-10: the other modules' shortcuts made it too crowded). A page with two kinds
 // of thing (Spending: an expense, a list) passes both and puts the one its current view is about first.
 // `label` is a translation key, `icon` its tile.
-export type AddActionInfo = { label: string; icon: LucideIcon };
+// `direct`: + runs it at once, even with "Just say it" on (Shopping: New item has its own camera and mic).
+export type AddActionInfo = { label: string; icon: LucideIcon; direct?: boolean };
 export type AddAction = AddActionInfo & { run: () => void };
 let current: { current: AddAction[] } | null = null;
 

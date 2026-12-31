@@ -25,29 +25,32 @@ async function nthHref(page: Page, path: string, re: RegExp, n: number) {
 }
 
 test('tasks: edit a task, the list shows the change', async ({ page }, info) => {
-    const list = await nthHref(page, '/m/tasks', /\/m\/tasks\/lists\/\d+$/, 0);
+    const list = await nthHref(page, '/m/tasks/lists', /\/m\/tasks\/lists\/\d+$/, 0);
     await page.goto(list);
     const original = marker(info.project.name);
-    await page.getByPlaceholder('Add a task…').fill(original);
-    await page.getByPlaceholder('Add a task…').press('Enter');
-    await expect(page.getByRole('button', { name: original })).toBeVisible();
-
-    // The task sheet (design j6QDy4 T3) saves with its Save button.
-    const edited = `${original} edited`;
-    await page.getByRole('button', { name: original }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.locator('input').first().fill(edited);
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    const row = (name: string) => page.locator('main').getByText(name, { exact: true });
+    await page.getByRole('button', { name: 'Add a task…' }).click();
+    await dialog.getByLabel('Task', { exact: true }).fill(original);
+    await dialog.getByRole('button', { name: /^Add to / }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('button', { name: edited })).toBeVisible();
+    await expect(row(original)).toBeVisible();
+
+    // The task sheet saves what changed when it closes; Done is one way to close it.
+    const edited = `${original} edited`;
+    await row(original).click();
+    await dialog.locator('input').first().fill(edited);
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row(edited)).toBeVisible();
 
     // Re-opening shows the saved value, not the stale one (stale values would be sent back on the next edit).
-    await page.getByRole('button', { name: edited }).click();
+    await row(edited).click();
     await expect(dialog.locator('input').first()).toHaveValue(edited);
     await dialog.getByRole('button', { name: 'Close' }).click();
 
     await page.reload();
-    await expect(page.getByRole('button', { name: edited })).toBeVisible();
+    await expect(row(edited)).toBeVisible();
 });
 
 // Feed rows link to their list with ?edit=<spend id>; the list is the part before the query.

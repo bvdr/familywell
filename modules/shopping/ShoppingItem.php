@@ -215,7 +215,8 @@ class ShoppingItem extends Model
     public static function addMany(User $by, ?ShoppingList $list, array $items, ?string $store = null): void
     {
         $last = null;
-        foreach (array_values($items) as $i => $item) {
+        // Last one first: Items shows the newest at the top, so what was said first ends up first there too.
+        foreach (array_reverse(array_values($items), true) as $i => $item) {
             $last = static::create([
                 'shopping_list_id' => $list?->id,
                 'name' => $item['name'],

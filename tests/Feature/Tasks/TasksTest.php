@@ -6,7 +6,6 @@ use App\Support\Modules\ModuleRegistry;
 use App\Support\Sharing\ShareAccess;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
-use Inertia\Testing\AssertableInertia;
 use Modules\ImportantTodos\ImportantFlag;
 use Modules\Notifications\PushAlert;
 use Modules\RecurringTodos\RecurringRule;
@@ -15,20 +14,6 @@ use Modules\Tasks\TaskList;
 use NotificationChannels\WebPush\WebPushChannel;
 
 use function Pest\Laravel\actingAs;
-
-function tasksFamily(int $members = 2): array
-{
-    $users = User::factory()->count($members)->create();
-    $family = Family::factory()->create(['owner_id' => $users[0]->id]);
-    foreach ($users as $i => $u) {
-        $family->members()->attach($u, ['role' => $i === 0 ? 'admin' : 'member']);
-    }
-    session(['active_family_id' => $family->id]);
-    test()->artisan('modules:migrate')->assertExitCode(0);
-    app(ModuleRegistry::class)->enable('tasks', $family->id);
-
-    return [$family, $users];
-}
 
 it('404s when the module is not enabled', function () {
     $user = User::factory()->create();
@@ -237,9 +222,9 @@ it('only offers members with access as assignees on a private list', function ()
     actingAs($users[0])->post('/m/tasks/lists', ['name' => 'Secret', 'visibility' => 'private']);
     $list = TaskList::withoutGlobalScopes()->latest('id')->first();
 
-    // The non-shared member can't reach the list, so they must not be assignable.
+    // The non-shared member can't reach the list, so the Who picker mustn't offer them for a task on it.
     actingAs($users[0])->get("/m/tasks/lists/{$list->id}")
-        ->assertInertia(fn ($p) => $p->has('members', 1)->where('members.0.id', $users[0]->id));
+        ->assertInertia(fn ($p) => $p->where('catalog.lists.0.people', [$users[0]->id]));
 });
 
 it('deletes a task carrying the important flag + a recurring rule and cleans up both, landing on a valid page', function () {
@@ -286,31 +271,7 @@ it('deletes a task carrying the important flag + a recurring rule and cleans up 
     actingAs($users[0])->get("/m/tasks/lists/{$list->id}")->assertOk();
 });
 
-// The Tasks overview (design j6QDy4, T1 / T1b): lists by last touched, with who; every open task across lists; the
-// done ones only on request.
-it('sorts lists by when they were last touched, says by whom, and counts what is left', function () {
-    [, $users] = tasksFamily();
-    Carbon::setTestNow('2026-11-01 09:00');
-    actingAs($users[0])->post('/m/tasks/lists', ['name' => 'Household']);
-    actingAs($users[0])->post('/m/tasks/lists', ['name' => 'Garden']);
-    $house = TaskList::withoutGlobalScopes()->where('name', 'Household')->firstOrFail();
-
-    Carbon::setTestNow('2026-11-02 10:00');
-    actingAs($users[1])->post("/m/tasks/lists/{$house->id}/tasks", ['title' => 'Replace the filter']);
-    actingAs($users[1])->post("/m/tasks/lists/{$house->id}/tasks", ['title' => 'Clean gutters']);
-
-    actingAs($users[0])->get('/m/tasks')->assertInertia(fn (AssertableInertia $p) => $p
-        ->where('lists.0.name', 'Household')
-        ->where('lists.0.open', 2)
-        ->where('lists.0.next', 'Replace the filter')
-        ->where('lists.0.touchedBy.id', $users[1]->id)
-        ->where('lists.1.name', 'Garden')
-        ->has('tasks', 2)
-        ->where('tasks.0.list', 'Household')
-        ->missing('doneTasks'));
-});
-
-it('remembers who ticked a task and when, and loads the done ones only when asked', function () {
+it('remembers who ticked a task and when', function () {
     [, $users] = tasksFamily();
     actingAs($users[0])->post('/m/tasks/lists', ['name' => 'Household']);
     $house = TaskList::withoutGlobalScopes()->firstOrFail();
@@ -319,10 +280,6 @@ it('remembers who ticked a task and when, and loads the done ones only when aske
 
     actingAs($users[1])->patch("/m/tasks/tasks/{$task->id}", ['done' => true]);
     expect($task->fresh()->done_by)->toBe($users[1]->id)->and($task->fresh()->done_at)->not->toBeNull();
-
-    actingAs($users[0])->get('/m/tasks')->assertInertia(fn (AssertableInertia $p) => $p
-        ->missing('doneTasks')
-        ->reloadOnly('doneTasks', fn (AssertableInertia $r) => $r->where('doneTasks.0.title', 'Mow the lawn')));
 
     actingAs($users[1])->patch("/m/tasks/tasks/{$task->id}", ['done' => false]);
     expect($task->fresh()->done_by)->toBeNull()->and($task->fresh()->done_at)->toBeNull();
@@ -378,24 +335,10 @@ it('moves a task, with its sub-tasks, to another list from the task sheet, but n
     $task = Task::withoutGlobalScopes()->first();
     actingAs($users[0])->post("/m/tasks/lists/{$house->id}/tasks", ['title' => 'Find the rake', 'parent_id' => $task->id]);
 
-    actingAs($users[0])->patch("/m/tasks/tasks/{$task->id}", ['task_list_id' => $garden->id])->assertRedirect();
+    actingAs($users[0])->patch("/m/tasks/tasks/{$task->id}", ['list_id' => $garden->id])->assertRedirect();
     expect(Task::withoutGlobalScopes()->pluck('task_list_id')->unique()->all())->toBe([$garden->id]);
 
-    actingAs($users[0])->patch("/m/tasks/tasks/{$task->id}", ['task_list_id' => $private->id])->assertForbidden();
-});
-
-it('makes a new list from the task sheet and moves the task into it', function () {
-    [, $users] = tasksFamily();
-    actingAs($users[0])->post('/m/tasks/lists', ['name' => 'Tasks']);
-    $list = TaskList::withoutGlobalScopes()->first();
-    actingAs($users[0])->post("/m/tasks/lists/{$list->id}/tasks", ['title' => 'Pay the insurance']);
-    $task = Task::withoutGlobalScopes()->first();
-
-    actingAs($users[0])->patch("/m/tasks/tasks/{$task->id}", ['title' => 'Pay the insurance', 'new_list' => ['name' => 'Bills', 'icon' => 'bank', 'color' => 'yellow', 'visibility' => 'private']])->assertRedirect();
-
-    $bills = TaskList::withoutGlobalScopes()->where('name', 'Bills')->firstOrFail();
-    expect($task->fresh()->task_list_id)->toBe($bills->id)->and($bills->created_by)->toBe($users[0]->id)
-        ->and($bills->only(['icon', 'color']))->toBe(['icon' => 'bank', 'color' => 'yellow'])->and($bills->visibility())->toBe('private');
+    actingAs($users[0])->patch("/m/tasks/tasks/{$task->id}", ['list_id' => $private->id])->assertForbidden();
 });
 
 it('guesses a second list from tasks like this one', function () {
@@ -408,11 +351,11 @@ it('guesses a second list from tasks like this one', function () {
     actingAs($users[0])->post("/m/tasks/lists/{$kitchen->id}/tasks", ['title' => 'Fit the filter']);
     actingAs($users[0])->post("/m/tasks/lists/{$garden->id}/tasks", ['title' => 'Rake leaves']);
 
-    expect(TaskList::similarTo($users[0], 'Replace furnace filter', $house->id))->toBe(['value' => (string) $kitchen->id, 'word' => 'filter', 'count' => 2])
+    expect(TaskList::similarTo($users[0], 'Replace furnace filter', $house->id))->toBe(['value' => $kitchen->id, 'word' => 'filter', 'count' => 2])
         ->and(TaskList::similarTo($users[0], 'Call mom', $house->id))->toBeNull();
 
-    actingAs($users[0])->post("/m/tasks/lists/{$house->id}/tasks", ['title' => 'Replace furnace filter']);
-    $task = Task::withoutGlobalScopes()->where('title', 'Replace furnace filter')->first();
-    actingAs($users[0])->getJson("/m/tasks/tasks/{$task->id}/lists")->assertOk()
-        ->assertJsonCount(3, 'choices')->assertJsonPath('guess.value', (string) $kitchen->id);
+    actingAs($users[0])->getJson('/m/tasks/suggest-list?title=Replace+furnace+filter')->assertOk()->assertJsonPath('list', $kitchen->id);
+    // "Suggest a list" off in Tasks settings: no guess.
+    actingAs($users[0])->patch('/m/tasks/settings', ['ai_list' => false])->assertRedirect();
+    actingAs($users[0])->getJson('/m/tasks/suggest-list?title=Replace+furnace+filter')->assertOk()->assertJsonPath('list', null);
 });

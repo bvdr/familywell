@@ -8,7 +8,6 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
-use Modules\Notifications\Notify;
 
 #[IsDestructive]
 class DeleteTask extends Tool
@@ -37,7 +36,7 @@ class DeleteTask extends Tool
         }
 
         $task->delete();
-        Notify::toAccessOf($task->list, 'tasks', $user->id, $task->list->name, "{$user->name} deleted: {$task->title}", "/m/tasks/lists/{$task->task_list_id}");
+        $task->notifyPeople($user, $task->list?->name ?? 'Tasks', "{$user->name} deleted: {$task->title}");
         TaskData::changed();
 
         return Response::structured(['deleted' => true, 'type' => 'task', 'id' => $task->id] + TaskData::trashInfo($task));

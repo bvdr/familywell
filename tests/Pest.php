@@ -285,3 +285,18 @@ function signInWithCode(string $email, array $headers = []): TestResponse
 
     return test()->post('/auth/code/verify', ['code' => $code], $headers);
 }
+
+// A family with the Tasks module on, signed-in session included: [family, members].
+function tasksFamily(int $members = 2): array
+{
+    $users = User::factory()->count($members)->create();
+    $family = Family::factory()->create(['owner_id' => $users[0]->id]);
+    foreach ($users as $i => $u) {
+        $family->members()->attach($u, ['role' => $i === 0 ? 'admin' : 'member']);
+    }
+    session(['active_family_id' => $family->id]);
+    test()->artisan('modules:migrate')->assertExitCode(0);
+    app(ModuleRegistry::class)->enable('tasks', $family->id);
+
+    return [$family, $users];
+}

@@ -1,12 +1,12 @@
+import { router, usePage } from '@inertiajs/react';
 import {
     Calendar,
     ChevronRight,
     ChevronsUpDown,
     Layers,
     ListChecks,
-    Minus,
+    Merge,
     Package,
-    Plus,
     Ruler,
     Sparkles,
     StickyNote,
@@ -15,16 +15,30 @@ import {
     UserRound,
     X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { DuplicateWarning } from '@/components/duplicate-warning';
+import { ListPickSheet } from '@/components/list-sheets';
+import { ChoiceSheet, Cta, DetailsToggle, EYEBROW_SM, NameField, Sheet, SheetCard, SheetRow } from '@/components/module-ui';
+import { HeardItems, stepped, Stepper, type HeardRow } from '@/components/shopping/heard-items';
+import { ItemField, type Heard } from '@/components/shopping/item-field';
 import { type ItemsApi } from '@/components/shopping/items';
-import { ListPickSheet } from '@/components/shopping/list-sheets';
-import { NameField, ShopPicker } from '@/components/shopping/shop-sheets';
-import { ChoiceSheet, Cta, DetailsToggle, Sheet, SheetCard, SheetRow } from '@/components/shopping/ui';
+import { shoppingKind } from '@/components/shopping/list-kind';
+import { ShopPicker } from '@/components/shopping/shop-sheets';
 import { Button } from '@/components/ui/button';
 import { appLocale, useT, type TFn } from '@/lib/i18n';
-import { aisleIcon, aislesOf, bumpQuantity, normalizeItemName, shopOf, type Catalog, type Item, type ListRef } from '@/lib/shopping';
+import {
+    aisleIcon,
+    aislesOf,
+    bumpQuantity,
+    ITEM_FIELDS,
+    normalizeItemName,
+    shopOf,
+    type Catalog,
+    type Item,
+    type ItemField as ItemFieldKey,
+    type ListRef,
+} from '@/lib/shopping';
 import { newClientKey, send } from '@/lib/shopping-outbox';
 import { guessUnit, splitQuantity, UNITS } from '@/lib/shopping-units';
 import { cn } from '@/lib/utils';
@@ -51,7 +65,13 @@ const unitKey = (t: TFn, words: string) =>
     UNITS.find((u) => [1, 2, 20].some((n) => t(`shopping.unit_${u}`, { count: n }).toLocaleLowerCase() === words.toLocaleLowerCase())) ?? words;
 const quantityOf = (t: TFn, d: Draft) => (d.n === null ? d.unit : [d.n, unitText(t, d.unit, d.n)].filter(Boolean).join(' '));
 
-// New item / Edit item (design x9thzX, D7iYJ): a name, how many and where; the rest under More details. No list needed.
+// "500" alone means something else than "500 g", so a measure stays with its number where other units are dropped.
+const MEASURES = ['kg', 'g', 'l', 'ml'];
+const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
+
+// New item / Edit item (design x9thzX, D7iYJ): a name, and the family's pinned fields (how many, where and the list to
+// start with); the rest under More details. No list needed. The name can be typed, said or photographed (ItemField); more
+// than one thing at once becomes a row each (HeardItems), with one shop and list for all of them.
 // List and Where to buy open their own sheets on top, which is also where the first list and the first shop are made.
 // A new item saves with the button; an existing one saves whatever changed when the sheet closes, however it closes.
 export function ItemSheet({
@@ -88,6 +108,9 @@ export function ItemSheet({
     const [sub, setSub] = useState<'shop' | 'list' | 'department' | 'who' | null>(null);
     const [newList, setNewList] = useState<ListRef | null>(null); // made in this sheet; the page's own list of them follows
     const [adding, setAdding] = useState(false);
+    const [busy, setBusy] = useState(false); // listening, or reading what came in
+    const [heard, setHeard] = useState<{ rows: HeardRow[]; said: string | null } | null>(null); // several at once
+    const photos = !!usePage<{ aiAdd?: boolean }>().props.aiAdd;
     const [warning, setWarning] = useState<string | null>(null);
     const set = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
 
@@ -96,6 +119,8 @@ export function ItemSheet({
         setWarning(null);
         setSub(null);
         setNewList(null);
+        setHeard(null);
+        setBusy(false);
         setQuantityTouched(false);
         if ('item' in target) {
             const i = target.item;
@@ -184,6 +209,48 @@ export function ItemSheet({
             },
         );
     };
+    const onList = (name: string) =>
+        api.items.some((i) => !api.isBought(i) && i.listId === draft.listId && normalizeItemName(i.name) === normalizeItemName(name));
+    const onHeard = ({ items, said }: Heard) => {
+        const rows = items.map((x) => {
+            const q = splitQuantity(x.quantity);
+            const unit = unitKey(t, q.unit);
+            return {
+                name: capital(x.name),
+                n: q.n,
+                words: q.n === null ? q.unit : '',
+                measure: q.n !== null && MEASURES.includes(unit) ? unit : '',
+                unit,
+                department: x.department,
+                note: x.note,
+            };
+        });
+        if (rows.length > 1) return setHeard({ rows, said });
+        // One thing: it fills this item in, to check and add.
+        const one = rows[0];
+        if (!one) return set({ name: capital((said ?? '').slice(0, 255)) });
+        set({ name: one.name, ...(one.note ? { note: one.note } : {}), ...(items[0].quantity ? { n: one.n, unit: one.unit } : {}) });
+        if (items[0].quantity && one.unit) setUnitPicked(true);
+    };
+    const named = heard?.rows.filter((r) => r.name.trim()) ?? [];
+    const addHeard = () => {
+        if (!named.length || adding) return;
+        setAdding(true);
+        router.post(
+            route('shopping.items.add-many'),
+            {
+                items: named.map((r) => ({
+                    name: r.name.trim(),
+                    quantity: r.n === null ? r.words : [r.n, r.measure].filter(Boolean).join(' '),
+                    department: r.department,
+                    note: r.note,
+                })),
+                list_id: draft.listId,
+                store: draft.store,
+            },
+            { preserveScroll: true, preserveState: true, onSuccess: onClose, onFinish: () => setAdding(false) },
+        );
+    };
     // "Bump to 3" on the one that's already there, when this page can see it and its quantity starts with a number.
     const dup = warning
         ? api.items.find((i) => !api.isBought(i) && i.listId === draft.listId && normalizeItemName(i.name) === normalizeItemName(draft.name))
@@ -191,24 +258,145 @@ export function ItemSheet({
     const bumped = dup ? bumpQuantity(dup.quantity) : null;
     const step = (by: number) => {
         setQuantityTouched(true);
-        set({ n: Math.max(1, Math.floor(draft.n ?? 1) + by) });
+        set({ n: stepped(draft.n, by) });
     };
     const dueText = draft.due
         ? new Date(`${draft.due}T12:00`).toLocaleDateString(appLocale(), { weekday: 'short', month: 'short', day: 'numeric' })
-        : t('shopping.none');
+        : t('lists.none');
 
+    const rows: Record<ItemFieldKey, ReactNode> = {
+        quantity: (
+            <SheetRow icon={Package} label={t('shopping.quantity')}>
+                <Stepper n={draft.n} onStep={step} className="-mr-2 ml-auto" />
+            </SheetRow>
+        ),
+        store: (
+            <SheetRow icon={Store} label={t('shopping.where_to_buy')} value={shop ?? t('shopping.any_shop')} strong onClick={() => setSub('shop')} />
+        ),
+        list: (
+            <SheetRow
+                icon={ListChecks}
+                label={t('lists.list_label')}
+                value={list?.name ?? t('lists.none')}
+                strong={!!list}
+                onClick={() => setSub('list')}
+            />
+        ),
+        department: (
+            <SheetRow
+                icon={Layers}
+                label={t('shopping.department_label')}
+                value={draft.department ? (aisles.find((a) => a.slug === draft.department)?.name ?? t('shopping.other')) : t('shopping.auto')}
+                onClick={() => setSub('department')}
+            />
+        ),
+        // The phone's own date picker and select, laid invisibly over the row's value.
+        due: (
+            <SheetRow icon={Calendar} label={t('shopping.needed_by')}>
+                <span className="text-muted-foreground ml-auto truncate text-[15px]">{dueText}</span>
+                {!draft.due && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
+                <input
+                    type="date"
+                    value={draft.due}
+                    onChange={(e) => set({ due: e.target.value })}
+                    onClick={(e) => e.currentTarget.showPicker?.()}
+                    aria-label={t('shopping.needed_by')}
+                    className="absolute inset-0 size-full cursor-pointer opacity-0"
+                />
+                {draft.due && (
+                    <button
+                        type="button"
+                        onClick={() => set({ due: '' })}
+                        aria-label={t('lists.clear')}
+                        className="bg-surface text-primary relative flex size-8 shrink-0 items-center justify-center rounded-full"
+                    >
+                        <X className="size-4" />
+                    </button>
+                )}
+            </SheetRow>
+        ),
+        unit: (
+            <SheetRow icon={Ruler} label={t('shopping.unit')}>
+                <span className="bg-border text-primary relative ml-auto flex h-[31px] min-w-0 items-center gap-1.5 rounded-[10px] px-3 text-sm font-semibold">
+                    {!unitPicked && unit && <Sparkles className="text-muted-foreground size-[13px] shrink-0" />}
+                    <span className="truncate first-letter:uppercase">{unit ? unitText(t, unit, 1) : t('lists.none')}</span>
+                    <ChevronsUpDown className="text-muted-foreground size-3.5 shrink-0" />
+                    <select
+                        value={unit}
+                        onChange={(e) => {
+                            setUnitPicked(true);
+                            setQuantityTouched(true);
+                            set({ unit: e.target.value, n: draft.n ?? 1 });
+                        }}
+                        aria-label={t('shopping.unit')}
+                        className="absolute inset-0 size-full cursor-pointer text-base opacity-0"
+                    >
+                        <option value="">{t('lists.none')}</option>
+                        {/* Words someone typed or said ("gallon") stay a choice of their own. */}
+                        {unit && !isUnit(unit) && <option value={unit}>{unit}</option>}
+                        {UNITS.map((u) => (
+                            <option key={u} value={u}>
+                                {unitText(t, u, 1)}
+                            </option>
+                        ))}
+                    </select>
+                </span>
+            </SheetRow>
+        ),
+        note: (
+            <label className="flex min-h-14 items-center gap-3 px-4">
+                <StickyNote className="text-muted-foreground size-[18px] shrink-0" />
+                <input
+                    value={draft.note}
+                    onChange={(e) => set({ note: e.target.value })}
+                    maxLength={255}
+                    placeholder={t('shopping.note_hint')}
+                    aria-label={t('lists.note_label')}
+                    className="text-primary placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[15px]"
+                />
+            </label>
+        ),
+    };
+    // Pinned fields (Shopping settings) show right away, the others under More details; both keep the same order.
+    const field = (f: { key: ItemFieldKey }) => <Fragment key={f.key}>{rows[f.key]}</Fragment>;
+    const front = ITEM_FIELDS.filter((f) => catalog.pinned.includes(f.key));
+    const under = ITEM_FIELDS.filter((f) => !catalog.pinned.includes(f.key));
+    const hasWho = editing !== null && people.length > 1;
+
+    const nameField = {
+        inputRef: nameRef,
+        value: draft.name,
+        onChange: (name: string) => set({ name }),
+        onEnter: () => (editing ? close() : add()),
+        maxLength: 255,
+        onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => {
+            const text = e.clipboardData.getData('text');
+            if (!onPasteLines || editing || text.trim().split('\n').length < 2) return;
+            e.preventDefault();
+            onPasteLines(text);
+        },
+    };
     return (
         <>
             <Sheet
                 open={target !== null}
                 onOpenChange={(o) => !o && close()}
-                title={t(editing ? 'shopping.edit_item' : 'shopping.new_item')}
+                title={
+                    heard
+                        ? t(heard.said ? 'shopping.n_heard' : 'shopping.n_found', { count: heard.rows.length })
+                        : t(editing ? 'shopping.edit_item' : 'shopping.new_item')
+                }
+                viewKey={heard ? 'heard' : 'item'}
                 autoFocusRef={editing ? undefined : nameRef}
                 footer={
-                    warning && !editing ? (
+                    heard ? (
+                        <Cta onClick={addHeard} disabled={!named.length || adding}>
+                            {t('shopping.add_n', { count: named.length })}
+                        </Cta>
+                    ) : warning && !editing ? (
                         <DuplicateWarning message={warning}>
                             <Button size="sm" disabled={adding} onClick={() => add(true)}>
-                                {t('shopping.add_anyway')}
+                                {t('lists.add_anyway')}
                             </Button>
                             {dup && bumped !== null && (
                                 <Button
@@ -230,171 +418,100 @@ export function ItemSheet({
                         <Cta onClick={close}>{t('common.done')}</Cta>
                     ) : (
                         // The button names the list it goes on.
-                        <Cta onClick={() => add()} disabled={!draft.name.trim() || adding}>
+                        <Cta onClick={() => add()} disabled={!draft.name.trim() || adding || busy}>
                             {list ? t('shopping.add_to', { list: list.name }) : t('shopping.add_item')}
                         </Cta>
                     )
                 }
             >
-                {/* The design leaves more air before the button here than on the other sheets, most with the details closed. */}
-                <div className={cn('flex flex-col gap-[18px]', !editing && (details ? 'max-md:pb-[19px]' : 'max-md:pb-12'))}>
-                    <NameField
-                        inputRef={nameRef}
-                        label={t('shopping.item_label')}
-                        value={draft.name}
-                        onChange={(name) => set({ name })}
-                        onEnter={() => (editing ? close() : add())}
-                        maxLength={255}
-                        onPaste={(e) => {
-                            const text = e.clipboardData.getData('text');
-                            if (!onPasteLines || editing || text.trim().split('\n').length < 2) return;
-                            e.preventDefault();
-                            onPasteLines(text);
-                        }}
-                    />
-                    <SheetCard>
-                        <SheetRow icon={Package} label={t('shopping.quantity')}>
-                            <span className="bg-border -mr-2 ml-auto flex shrink-0 items-center rounded-full p-[3px]">
-                                <button
-                                    type="button"
-                                    onClick={() => step(-1)}
-                                    aria-label={t('shopping.decrease')}
-                                    className="bg-surface-card text-primary flex size-9 items-center justify-center rounded-full"
-                                >
-                                    <Minus className="size-[18px]" />
-                                </button>
-                                <span aria-live="polite" className="text-primary min-w-10 px-1.5 text-center text-[17px] font-bold tabular-nums">
-                                    {draft.n ?? '–'}
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => step(1)}
-                                    aria-label={t('shopping.increase')}
-                                    className="bg-accent-strong text-accent-strong-foreground border-accent-strong-foreground flex size-9 items-center justify-center rounded-full border"
-                                >
-                                    <Plus className="size-[18px]" />
-                                </button>
-                            </span>
-                        </SheetRow>
-                        <SheetRow
-                            icon={Store}
-                            label={t('shopping.where_to_buy')}
-                            value={shop ?? t('shopping.any_shop')}
-                            strong
-                            onClick={() => setSub('shop')}
-                        />
-                    </SheetCard>
-                    <DetailsToggle open={details} onToggle={() => setDetails(!details)} />
-                    {details && (
-                        <SheetCard>
-                            <SheetRow
-                                icon={ListChecks}
-                                label={t('shopping.list_label')}
-                                value={list?.name ?? t('shopping.none')}
-                                strong={!!list}
-                                onClick={() => setSub('list')}
-                            />
-                            <SheetRow
-                                icon={Layers}
-                                label={t('shopping.department_label')}
-                                value={
-                                    draft.department
-                                        ? (aisles.find((a) => a.slug === draft.department)?.name ?? t('shopping.other'))
-                                        : t('shopping.auto')
-                                }
-                                onClick={() => setSub('department')}
-                            />
-                            {/* The phone's own date picker and select, laid invisibly over the row's value. */}
-                            <SheetRow icon={Calendar} label={t('shopping.needed_by')}>
-                                <span className="text-muted-foreground ml-auto truncate text-[15px]">{dueText}</span>
-                                {!draft.due && <ChevronRight className="text-muted-foreground size-4 shrink-0" />}
-                                <input
-                                    type="date"
-                                    value={draft.due}
-                                    onChange={(e) => set({ due: e.target.value })}
-                                    onClick={(e) => e.currentTarget.showPicker?.()}
-                                    aria-label={t('shopping.needed_by')}
-                                    className="absolute inset-0 size-full cursor-pointer opacity-0"
-                                />
-                                {draft.due && (
-                                    <button
-                                        type="button"
-                                        onClick={() => set({ due: '' })}
-                                        aria-label={t('shopping.clear')}
-                                        className="bg-surface text-primary relative flex size-8 shrink-0 items-center justify-center rounded-full"
-                                    >
-                                        <X className="size-4" />
-                                    </button>
-                                )}
-                            </SheetRow>
-                            <SheetRow icon={Ruler} label={t('shopping.unit')}>
-                                <span className="bg-border text-primary relative ml-auto flex h-[31px] min-w-0 items-center gap-1.5 rounded-[10px] px-3 text-sm font-semibold">
-                                    {!unitPicked && unit && <Sparkles className="text-muted-foreground size-[13px] shrink-0" />}
-                                    <span className="truncate first-letter:uppercase">{unit ? unitText(t, unit, 1) : t('shopping.none')}</span>
-                                    <ChevronsUpDown className="text-muted-foreground size-3.5 shrink-0" />
-                                    <select
-                                        value={unit}
-                                        onChange={(e) => {
-                                            setUnitPicked(true);
-                                            setQuantityTouched(true);
-                                            set({ unit: e.target.value, n: draft.n ?? 1 });
-                                        }}
-                                        aria-label={t('shopping.unit')}
-                                        className="absolute inset-0 size-full cursor-pointer text-base opacity-0"
-                                    >
-                                        <option value="">{t('shopping.none')}</option>
-                                        {/* Words someone typed or said ("gallon") stay a choice of their own. */}
-                                        {unit && !isUnit(unit) && <option value={unit}>{unit}</option>}
-                                        {UNITS.map((u) => (
-                                            <option key={u} value={u}>
-                                                {unitText(t, u, 1)}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </span>
-                            </SheetRow>
-                            {/* Who gets it: only when editing (the design's New item has no such row), where the face on the
-                                row comes from. */}
-                            {editing && people.length > 1 && (
-                                <SheetRow
-                                    icon={UserRound}
-                                    label={t('shopping.for_label')}
-                                    value={people.find((m) => m.id === draft.assignedTo)?.name ?? t('shopping.anyone')}
-                                    onClick={() => setSub('who')}
-                                />
+                {heard ? (
+                    <div className="flex flex-col gap-[18px] max-md:pb-[19px]">
+                        <div className="flex flex-col gap-2.5">
+                            {heard.said && (
+                                <>
+                                    <p className="text-primary text-[13px] leading-4 font-semibold">{t('shopping.you_said')}</p>
+                                    <p className="text-muted-foreground text-sm italic">“{heard.said}”</p>
+                                </>
                             )}
-                            <label className="flex min-h-14 items-center gap-3 px-4">
-                                <StickyNote className="text-muted-foreground size-[18px] shrink-0" />
-                                <input
-                                    value={draft.note}
-                                    onChange={(e) => set({ note: e.target.value })}
-                                    maxLength={255}
-                                    placeholder={t('shopping.note_hint')}
-                                    aria-label={t('shopping.note_label')}
-                                    className="text-primary placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[15px]"
-                                />
-                            </label>
+                            <HeardItems
+                                rows={heard.rows.map((r) => ({
+                                    ...r,
+                                    dup: onList(r.name)
+                                        ? t(list ? 'shopping.already_on_list' : 'shopping.already_in_items', { name: r.name })
+                                        : undefined,
+                                }))}
+                                // The last one removed: back to an empty New item.
+                                onChange={(rows) => setHeard(rows.length ? { ...heard, rows } : null)}
+                            />
+                        </div>
+                        <h3 className={EYEBROW_SM}>{t('shopping.for_all_n', { count: heard.rows.length })}</h3>
+                        <SheetCard>
+                            {rows.store}
+                            {rows.list}
                         </SheetCard>
-                    )}
-                    {editing && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                api.remove(editing.id);
-                                onClose();
-                            }}
-                            className="text-destructive flex min-h-11 items-center gap-2 self-center text-sm font-semibold"
-                        >
-                            <Trash2 className="size-4" /> {t('shopping.delete_item')}
-                        </button>
-                    )}
-                </div>
+                        {heard.said && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    set({ name: capital(heard.said!.slice(0, 255)) });
+                                    setHeard(null);
+                                }}
+                                className="text-muted-foreground relative flex h-[25px] items-center gap-2 self-start px-1 text-sm font-semibold before:absolute before:-inset-x-2 before:-inset-y-2.5"
+                            >
+                                <Merge className="size-4" /> {t('shopping.keep_as_one')}
+                            </button>
+                        )}
+                    </div>
+                ) : (
+                    <>
+                        {/* The design leaves more air before the button here than on the other sheets. */}
+                        <div className={cn('flex flex-col gap-[18px]', !editing && 'max-md:pb-[19px]')}>
+                            {editing ? (
+                                <NameField {...nameField} label={t('shopping.item_label')} />
+                            ) : (
+                                <ItemField {...nameField} photos={photos} listId={draft.listId} store={shop} onHeard={onHeard} onBusy={setBusy} />
+                            )}
+                            <div inert={busy} className={cn('flex flex-col gap-[18px] transition-opacity', busy && 'opacity-35')}>
+                                {front.length > 0 && <SheetCard>{front.map(field)}</SheetCard>}
+                                {(under.length > 0 || hasWho) && <DetailsToggle open={details} onToggle={() => setDetails(!details)} />}
+                                {details && (under.length > 0 || hasWho) && (
+                                    <SheetCard>
+                                        {under.map(field)}
+                                        {/* Who gets it: only when editing (the design's New item has no such row), where the face on the
+                                row comes from. */}
+                                        {hasWho && (
+                                            <SheetRow
+                                                icon={UserRound}
+                                                label={t('shopping.for_label')}
+                                                value={people.find((m) => m.id === draft.assignedTo)?.name ?? t('lists.anyone')}
+                                                onClick={() => setSub('who')}
+                                            />
+                                        )}
+                                    </SheetCard>
+                                )}
+                            </div>
+                            {editing && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        api.remove(editing.id);
+                                        onClose();
+                                    }}
+                                    className="text-destructive flex min-h-11 items-center gap-2 self-center text-sm font-semibold"
+                                >
+                                    <Trash2 className="size-4" /> {t('shopping.delete_item')}
+                                </button>
+                            )}
+                        </div>
+                    </>
+                )}
             </Sheet>
             <ShopPicker open={sub === 'shop'} onClose={() => setSub(null)} catalog={catalog} value={shop} onPick={(store) => set({ store })} />
             <ListPickSheet
                 open={sub === 'list'}
                 onClose={() => setSub(null)}
-                catalog={{ ...catalog, lists }}
+                kind={shoppingKind(catalog)}
+                lists={lists}
                 value={draft.listId}
                 onPick={(l) => {
                     if (l) setNewList(l);
@@ -422,7 +539,7 @@ export function ItemSheet({
                 onClose={() => setSub(null)}
                 title={t('shopping.for_label')}
                 value={draft.assignedTo}
-                options={[{ value: null as number | null, label: t('shopping.anyone') }, ...people.map((m) => ({ value: m.id, label: m.name }))]}
+                options={[{ value: null as number | null, label: t('lists.anyone') }, ...people.map((m) => ({ value: m.id, label: m.name }))]}
                 onPick={(assignedTo) => set({ assignedTo })}
             />
         </>
