@@ -19,6 +19,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -40,7 +41,14 @@ class ShoppingController extends Controller
             'shops' => ShoppingShop::orderBy('position')->orderBy('name')->pluck('name'),
             'archived' => ShoppingList::visibleTo($request->user()->id)->whereNotNull('archived_at')->count(),
             'aiEnabled' => AisleGuesser::configured(),
+            'pinned' => count($settings->pinnedFields()),
         ]);
+    }
+
+    // Pinned fields (design S3d): which fields New item shows up front. Saved through updateSettings.
+    public function pinnedFields(): Response
+    {
+        return Inertia::render('shopping/pinned-fields', ['pinned' => ShoppingSetting::current()->pinnedFields()]);
     }
 
     public function updateSettings(Request $request): RedirectResponse
@@ -54,6 +62,8 @@ class ShoppingController extends Controller
             'keep_awake' => ['sometimes', 'boolean'],
             'auto_clean' => ['sometimes', 'boolean'],
             'clean_after_days' => ['sometimes', 'integer', 'in:1,3,7,14,30'],
+            'pinned_fields' => ['sometimes', 'array'],
+            'pinned_fields.*' => ['string', 'distinct', Rule::in(ShoppingSetting::ITEM_FIELDS)],
         ]);
         if (array_key_exists('hide_bought', $data)) {
             $data['bought'] = $data['hide_bought'] ? 'sink' : 'stay'; // see ShoppingSetting::hidesBought
@@ -163,6 +173,7 @@ class ShoppingController extends Controller
             'defaults' => ['shop' => $settings->default_shop, 'sort' => $settings->sort, 'cleanAfterDays' => $settings->auto_clean ? $settings->clean_after_days : 0],
             'hideBought' => $settings->hidesBought(),
             'keepAwake' => $settings->keep_awake,
+            'pinned' => $settings->pinnedFields(),
             'members' => Family::findOrFail(CurrentFamily::id())->members->map(fn ($m) => ['id' => $m->id, 'name' => $m->name])->values(),
         ];
     }
