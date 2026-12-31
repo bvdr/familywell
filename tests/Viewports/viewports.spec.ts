@@ -28,6 +28,7 @@ const PAGES: [string, string][] = [
     ['shopping-shops', '/m/shopping/shops'],
     ['shopping-archived', '/m/shopping/archived'],
     ['shopping-settings', '/m/shopping/settings'],
+    ['shopping-pinned-fields', '/m/shopping/settings/fields'],
     ['shopping-your-shops', '/m/shopping/settings/shops'],
     ['spending', '/m/spending'],
     ['spending-settings', '/m/spending/settings'],

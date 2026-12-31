@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, SlidersHorizontal, type LucideIcon } from 'lucide-react';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { ResponsiveModal } from '@/components/ui/responsive-modal';
@@ -385,6 +385,8 @@ export function NameField({
     onPaste,
     inputRef,
     maxLength,
+    placeholder,
+    actions,
 }: {
     label: string;
     value: string;
@@ -393,11 +395,18 @@ export function NameField({
     onPaste?: (e: React.ClipboardEvent<HTMLInputElement>) => void;
     inputRef?: React.RefObject<HTMLInputElement | null>;
     maxLength?: number;
+    placeholder?: string;
+    actions?: ReactNode; // up to two 36px round buttons inside the field, on the right (New item's camera and mic)
 }) {
+    const id = useId();
     return (
-        <label className="flex flex-col gap-1.5">
-            <span className="text-primary text-[13px] leading-4 font-semibold">{label}</span>
+        <div className="relative flex flex-col gap-1.5">
+            <label htmlFor={id} className="text-primary self-start text-[13px] leading-4 font-semibold">
+                {label}
+            </label>
             <Input
+                id={id}
+                placeholder={placeholder}
                 ref={inputRef}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
@@ -405,9 +414,13 @@ export function NameField({
                 onPaste={onPaste}
                 maxLength={maxLength}
                 autoComplete="off"
-                className="bg-surface-card focus-visible:border-primary h-[52px] rounded-[14px] px-[15px] text-[17px] focus-visible:border-2 focus-visible:px-3.5 focus-visible:ring-0 md:text-[17px]"
+                className={cn(
+                    'bg-surface-card focus-visible:border-primary h-[52px] rounded-[14px] px-[15px] text-[17px] focus-visible:border-2 focus-visible:px-3.5 focus-visible:ring-0 md:text-[17px]',
+                    actions && 'pr-24 focus-visible:pr-24',
+                )}
             />
-        </label>
+            {actions && <span className="absolute right-2 bottom-2 flex gap-1.5">{actions}</span>}
+        </div>
     );
 }
 

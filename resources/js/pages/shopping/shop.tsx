@@ -23,7 +23,7 @@ export default function ShopDetail({ shop, items, catalog }: { shop: Shop; items
     const [target, setTarget] = useState<ItemTarget | null>(null);
     const capture = useCapture({ api, aisles, name: shop.name, listId: null, store: shop.name });
     const add = () => setTarget({ store: shop.name });
-    useAddAction(add, { label: 'add.page_shopping_item', icon: ShoppingCart });
+    useAddAction(add, { label: 'add.page_shopping_item', icon: ShoppingCart, direct: true });
 
     return (
         <AppLayout

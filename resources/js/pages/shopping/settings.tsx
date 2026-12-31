@@ -1,5 +1,5 @@
 import { Head } from '@inertiajs/react';
-import { Archive, ArrowDownUp, Copy, EyeOff, MapPin, Mic, Sparkles, Store, Sun, Timer, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowDownUp, Copy, EyeOff, MapPin, Mic, Pin, Sparkles, Store, Sun, Timer, Trash2, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { ChoiceSheet, ModulePage, SetGroup, SetRow } from '@/components/module-ui';
@@ -28,11 +28,13 @@ export default function ShoppingSettings({
     shops,
     archived,
     aiEnabled,
+    pinned,
 }: {
     settings: Settings;
     shops: string[];
     archived: number;
     aiEnabled: boolean;
+    pinned: number; // how many fields New item shows up front
 }) {
     const t = useT();
     const [s, setS] = useState(settings);
@@ -65,6 +67,10 @@ export default function ShoppingSettings({
             <ModulePage className="gap-[22px]" back="/m/shopping" title={t('shopping.shopping_settings')}>
                 <SetGroup label={t('shopping.s_shops')}>
                     <SetRow icon={Store} label={t('shopping.your_shops')} value={String(shops.length)} href="/m/shopping/settings/shops" />
+                </SetGroup>
+
+                <SetGroup label={t('shopping.s_new_item')}>
+                    <SetRow icon={Pin} label={t('shopping.pinned_fields')} value={String(pinned)} href="/m/shopping/settings/fields" />
                 </SetGroup>
 
                 <SetGroup label={t('lists.s_new_lists')}>

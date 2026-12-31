@@ -5,6 +5,7 @@ import {
     Beef,
     Bolt,
     Box,
+    Calendar,
     Candy,
     Carrot,
     Coffee,
@@ -22,7 +23,10 @@ import {
     Hammer,
     HeartPulse,
     Home,
+    Layers,
     Leaf,
+    ListChecks,
+    type LucideIcon,
     Milk,
     Package,
     PaintRoller,
@@ -39,6 +43,7 @@ import {
     SprayCan,
     Sprout,
     Star,
+    StickyNote,
     Store,
     Tablets,
     Tag,
@@ -46,9 +51,9 @@ import {
     Wine,
     Wrench,
     Zap,
-    type LucideIcon,
 } from 'lucide-react';
 
+import { appLocale } from './i18n';
 import { LIST_ICON_DEFS } from './list-icons';
 import { markChanged } from './live-sync';
 import { xsrf } from './save';
@@ -133,6 +138,18 @@ export type Item = {
     listStore: string | null;
 };
 /** What every Shopping page gets for the item sheet (ShoppingController::catalog). */
+// What New item can ask besides the name, in the order it shows them (ShoppingSetting::ITEM_FIELDS on the server).
+export const ITEM_FIELDS = [
+    { key: 'quantity', icon: Package, label: 'shopping.quantity' },
+    { key: 'store', icon: Store, label: 'shopping.where_to_buy' },
+    { key: 'list', icon: ListChecks, label: 'lists.list_label' },
+    { key: 'department', icon: Layers, label: 'shopping.department_label' },
+    { key: 'due', icon: Calendar, label: 'shopping.needed_by' },
+    { key: 'unit', icon: Ruler, label: 'shopping.unit' },
+    { key: 'note', icon: StickyNote, label: 'lists.note_label' },
+] as const;
+export type ItemField = (typeof ITEM_FIELDS)[number]['key'];
+
 export type Catalog = {
     lists: ListRef[];
     shops: Shop[];
@@ -142,6 +159,7 @@ export type Catalog = {
     defaults: { shop: string | null; sort: Sort; cleanAfterDays: number }; // 0 = auto-clean off
     hideBought: boolean;
     keepAwake: boolean;
+    pinned: ItemField[]; // the fields New item shows up front (Shopping settings > Pinned fields)
     members: Member[];
 };
 
@@ -185,7 +203,7 @@ export async function callJson<T>(method: string, url: string, body?: object, si
 
 // Voice dictation language. The Web Speech API can't auto-detect the spoken language, so the user
 // picks one on the module Settings page. Stored per-device (it's a mic/input preference), default
-// Romanian. Shared here so both the Settings page and the voice screen agree on the key + options.
+// the app's own language (it was Romanian for everyone until 2026-12-31). Shared here so both the Settings page and the voice screen agree on the key + options.
 export const VOICE_LANGS = [
     { code: 'ro-RO', label: 'Română' },
     { code: 'en-US', label: 'English' },
@@ -198,7 +216,14 @@ export const VOICE_LANGS = [
     { code: 'es-ES', label: 'Español' },
 ];
 const VOICE_LANG_KEY = 'familywell:voiceLang';
-export const getVoiceLang = (): string => (typeof window === 'undefined' ? 'ro-RO' : localStorage.getItem(VOICE_LANG_KEY) || 'ro-RO');
+export const getVoiceLang = (): string => {
+    const own = VOICE_LANGS.find((l) => l.code.startsWith(appLocale()))?.code ?? 'en-US';
+    try {
+        return localStorage.getItem(VOICE_LANG_KEY) || own;
+    } catch {
+        return own; // storage blocked (private mode)
+    }
+};
 export const setVoiceLang = (code: string): void => {
     try {
         localStorage.setItem(VOICE_LANG_KEY, code);

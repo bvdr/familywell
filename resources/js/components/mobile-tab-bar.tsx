@@ -178,10 +178,10 @@ export function MobileTabBar({ hideBar = false }: { hideBar?: boolean }) {
     const [addOpen, setAddOpen] = useState(false);
     // Right-click › Paste: the sheet opens in Just say it and reads the clipboard in (cleared when it closes).
     const [paste, setPaste] = useState(false);
-    // With "Just say it" on, + always opens the sheet (the page is its context); the page's own add is the first row of
-    // Classic. Without it, the page's add runs as before.
+    // With "Just say it" on, + opens the sheet (the page is its context) and the page's own add is the first row of
+    // Classic, unless the page's add is `direct` (Shopping). Without it, the page's add runs as before.
     const plus = () => {
-        if (aiAdd || !runAddAction()) setAddOpen(true);
+        if ((aiAdd && !addActions()[0]?.direct) || !runAddAction()) setAddOpen(true);
     };
     const plusRef = useRef(plus);
     plusRef.current = plus;

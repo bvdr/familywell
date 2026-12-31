@@ -58,7 +58,7 @@ export default function ListDetail({
     const [sharing, setSharing] = useState(false);
     const capture = useCapture({ api, aisles, name: list.name, listId: list.id, store: null });
     const add = () => setTarget({ listId: list.id });
-    useAddAction(list.archived ? null : add, { label: 'add.page_shopping_item', icon: ShoppingCart });
+    useAddAction(list.archived ? null : add, { label: 'add.page_shopping_item', icon: ShoppingCart, direct: true });
 
     return (
         <AppLayout

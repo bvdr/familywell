@@ -40,7 +40,7 @@ export default function Shopping({
     const api = useShoppingItems(serverItems);
     const [target, setTarget] = useState<ItemTarget | null>(() => (openNewOnArrival() ? {} : null));
     const capture = useCapture({ api, aisles: catalog.defaultAisles, name: t('nav.shopping'), listId: null, store: null });
-    useAddAction(() => setTarget({}), { label: 'add.page_shopping_item', icon: ShoppingCart });
+    useAddAction(() => setTarget({}), { label: 'add.page_shopping_item', icon: ShoppingCart, direct: true });
 
     const tabs: { key: View; label: string }[] = [{ key: 'items', label: t('shopping.tab_items') }];
     if (lists.length) tabs.push({ key: 'lists', label: t('shopping.tab_lists') });
